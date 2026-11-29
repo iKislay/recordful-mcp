@@ -54,7 +54,7 @@ describe("desktopCall", () => {
   it("says how to turn it on when the app hasn't written its file", async () => {
     await expect(desktopCall("/status")).rejects.toMatchObject({
       code: "NOT_CONNECTED",
-      data: { hint: expect.stringContaining("Let AI agents take screenshots") },
+      data: { hint: expect.stringContaining("Let AI agents screenshot and record") },
     });
   });
 
