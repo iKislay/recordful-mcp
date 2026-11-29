@@ -1,5 +1,6 @@
 // The Recordful desktop app, for screenshots of a whole screen, a window or an
-// area (take_screenshot with a desktop source, list_windows). Once the user
+// area (take_screenshot with a desktop source, list_windows), and recordings of
+// a screen or a window (start_recording with a desktop source). Once the user
 // turns on Settings → AI agents in the app, it opens a localhost endpoint and
 // writes its port and a token to ~/.recordful/desktop-agent.json, readable only
 // by that user. Nothing else connects it: no pairing, no extension.
@@ -14,9 +15,9 @@ export const desktopFile = (): string =>
 const notTurnedOn = () =>
   new BridgeError(
     ErrorCode.NotConnected,
-    "The Recordful desktop app isn't letting AI agents take screenshots.",
+    "The Recordful desktop app isn't letting AI agents screenshot or record.",
     {
-      hint: 'Ask the user to open the Recordful desktop app, then Settings → AI agents → turn on "Let AI agents take screenshots", and retry. No desktop app? https://recordful.app/download',
+      hint: 'Ask the user to open the Recordful desktop app, then Settings → AI agents → turn on "Let AI agents screenshot and record" (older versions: "Let AI agents take screenshots"), and retry. No desktop app? https://recordful.app/download',
     },
   );
 

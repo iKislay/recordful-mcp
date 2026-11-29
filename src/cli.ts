@@ -50,6 +50,10 @@ Desktop screenshots (Recordful desktop app, Settings → AI agents turned on):
                                        Screenshot the desktop and open it in the app's editor
   recordful-mcp windows                The desktop's open windows
 
+Desktop recording (same app and switch, no icon click):
+  recordful-mcp start --source screen [--display 1] | --source window --window <name>
+  recordful-mcp pause | resume | stop --desktop
+
 Videos (uploads and transcripts need Recordful Pro):
   recordful-mcp recordings             Recordings saved on this computer
   recordful-mcp upload [<takeId>]      Upload a recording (default: the last one)
@@ -372,14 +376,30 @@ const runCommand = async (command: string, parsed: Parsed, config: BridgeConfig,
   const quiet = json;
   const timeoutMs = intFlag(flags, "timeout");
 
+  const display = typeof flags.display === "string" ? Number(flags.display) || "main" : undefined;
+  const desktopSource = typeof flags.source === "string" && flags.source !== "tab";
+  const desktopRecord = async (action: string, body: Record<string, unknown> = {}, timeout = 15_000) => {
+    const r = await desktopCall("/record", { method: "POST", body: { action, agent: "recordful-mcp CLI", ...body } }, timeout);
+    show(json, r, () =>
+      out({ start: "Recording the desktop.", pause: "Paused.", resume: "Recording.", stop: "Stopped. Open in the Recordful desktop app's editor." }[action] ?? "Done."),
+    );
+  };
+
   switch (command) {
     case "start":
+      if (desktopSource)
+        return desktopRecord(
+          "start",
+          { source: flags.source, window: typeof flags.window === "string" ? flags.window : undefined, display },
+          75_000,
+        );
       return withRecordful(config, logger, quiet, async (call) => {
         const tab = intFlag(flags, "tab");
         const r = (await call(Method.RecordingStart, { ...(tab ? { tabId: tab } : {}), timeoutMs: 30_000 }, 30_000)) as Record<string, unknown>;
         show(json, r, () => out(r.outcome === "recording" ? `Recording${r.recordingType ? ` (${r.recordingType})` : ""}.` : `Not recording yet: ${r.hint ?? r.outcome}`));
       });
     case "stop":
+      if (flags.desktop === true) return desktopRecord("stop", {}, 45_000);
       return withRecordful(config, logger, quiet, async (call) => {
         const r = (await call(Method.RecordingStop, { timeoutMs: 30_000 }, 70_000)) as {
           recording?: { kind: string; videoId?: string; viewUrl?: string; takeId?: string };
@@ -393,12 +413,13 @@ const runCommand = async (command: string, parsed: Parsed, config: BridgeConfig,
       });
     case "pause":
     case "resume":
+      if (flags.desktop === true) return desktopRecord(command);
       return withRecordful(config, logger, quiet, async (call) => {
         const r = (await call(command === "pause" ? Method.RecordingPause : Method.RecordingResume, {}, 10_000)) as Record<string, unknown>;
         show(json, r, () => out(command === "pause" ? "Paused." : "Recording."));
       });
     case "screenshot":
-      if (typeof flags.source === "string" && flags.source !== "tab") {
+      if (desktopSource) {
         const r = await desktopCall(
           "/screenshot",
           {
@@ -406,7 +427,7 @@ const runCommand = async (command: string, parsed: Parsed, config: BridgeConfig,
             body: {
               source: flags.source,
               window: typeof flags.window === "string" ? flags.window : undefined,
-              display: typeof flags.display === "string" ? Number(flags.display) || "main" : undefined,
+              display,
               look: typeof flags.look === "string" ? flags.look : undefined,
               agent: "recordful-mcp CLI",
             },

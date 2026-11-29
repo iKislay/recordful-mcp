@@ -1,6 +1,6 @@
 ---
 name: record-demo
-description: Record a product demo video of a feature with Recordful (Chrome). Use when the user asks to record, film or make a video or demo of a feature, flow or page ("record how sign-in works", "make a demo of the new billing page", "record the feature you just built"), including right after you built the feature. Also for a Recordful screenshot of a page ("screenshot the pricing page", "take a 3D screenshot").
+description: Record a product demo video of a feature with Recordful (Chrome, or the desktop through the Recordful app). Use when the user asks to record, film or make a video or demo of a feature, flow or page ("record how sign-in works", "make a demo of the new billing page", "record the feature you just built"), including right after you built the feature, and for recording the screen or a desktop app ("record my screen", "record my Figma window"). Also for a Recordful screenshot of a page ("screenshot the pricing page", "take a 3D screenshot").
 ---
 
 # Record a product demo with Recordful
@@ -68,4 +68,8 @@ Tell the user the video is open in Recordful's editor (and its link, on Pro), an
 
 For "take a screenshot of X": `navigate` to the page (no click needed), then call `take_screenshot` once. Use `mode: "page"` for the whole page. Pass `look` only if the user asked for a look: `"3d"` for a 3D tilt, or a preset (Clean, Window, Glass, Spotlight, Midnight, Bold, None); otherwise leave it out and their default look is used. It opens in Recordful's screenshot editor and returns no image, so don't take another screenshot to check it. Tell the user it is open there.
 
-For a screenshot of something outside the browser ("my Figma window", "my whole screen"): no icon click. Call `take_screenshot` with `source: "window"` and `window` set to part of its title or app name (call `list_windows` if unsure), `source: "screen"` (optionally `display: 2`), or `source: "area"` to let the user drag one. It needs the Recordful desktop app with Settings → AI agents → "Let AI agents take screenshots" on; if the tool says it isn't on, ask the user to turn it on and retry.
+For a screenshot of something outside the browser ("my Figma window", "my whole screen"): no icon click. Call `take_screenshot` with `source: "window"` and `window` set to part of its title or app name (call `list_windows` if unsure), `source: "screen"` (optionally `display: 2`), or `source: "area"` to let the user drag one. It needs the Recordful desktop app with Settings → AI agents → "Let AI agents screenshot and record" on; if the tool says it isn't on, ask the user to turn it on and retry.
+
+## Recording the desktop
+
+For a video of something outside the browser ("record my Figma window", "record my screen"): call `start_recording` with `source: "window"` and `window` set to part of its title or app name, or `source: "screen"` (optionally `display: 2`). It needs the same desktop app and switch, and no icon click. `pause_recording`, `resume_recording` and `stop_recording` then go to the app; `add_marker` is Chrome-only. The page tools only drive Chrome, so in another app tell the user when it's recording and let them do the walkthrough. `stop_recording` opens the video in the app's editor.

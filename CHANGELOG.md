@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0 (2026-11-29)
+
+Your AI app can record your desktop, not only a Chrome tab. Needs the Recordful desktop app 2.7.0 with Settings → AI agents → "Let AI agents screenshot and record" turned on.
+
+- **`start_recording` takes `source: "screen"` or `"window"`** (with `display` or `window`, as `take_screenshot` does). The desktop app records with your saved settings, shows a notification naming your AI, and opens the take in its editor when it stops. `pause_recording`, `resume_recording` and `stop_recording` follow the take to the app; `add_marker` stays Chrome-only for now.
+- **`get_status` reports the desktop app** (`desktop`: its version and whether it is recording, or `null` when it isn't reachable).
+- **CLI:** `start --source screen [--display 1]` or `start --source window --window <name>`, then `pause`, `resume` and `stop` with `--desktop`.
 ## 2.0.1 (2026-11-27)
 
 - **Skills start a missing transcript.** `remove-mistakes`, `make-short` and `polish-demo` now call the hosted `transcribe_video` tool (it spends AI credits, about 4 a minute) when a video has no transcript, instead of asking you to make one in the editor.

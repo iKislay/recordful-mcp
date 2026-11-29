@@ -54,7 +54,7 @@ describe("desktopCall", () => {
   it("says how to turn it on when the app hasn't written its file", async () => {
     await expect(desktopCall("/status")).rejects.toMatchObject({
       code: "NOT_CONNECTED",
-      data: { hint: expect.stringContaining("Let AI agents take screenshots") },
+      data: { hint: expect.stringContaining("Let AI agents screenshot and record") },
     });
   });
 
@@ -115,5 +115,31 @@ describe("take_screenshot from the desktop", () => {
     await close();
     expect(JSON.stringify(result.content)).toContain("Figma");
     expect(seen[0]).toMatchObject({ method: "GET", url: "/windows" });
+  });
+
+  it("records the desktop: start, pause and stop go to the app, not the extension", async () => {
+    await startApp(200, { ok: true, recording: true });
+    const { client, close } = await connect();
+    const call = (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args });
+    const started = await call("start_recording", { source: "window", window: "Figma" });
+    const paused = await call("pause_recording");
+    const marked = await call("add_marker", { label: "done" });
+    const stopped = await call("stop_recording");
+    await close();
+    expect([started, paused, stopped].map((r) => r.isError)).toEqual([undefined, undefined, undefined]);
+    expect(JSON.stringify(marked.content)).toContain("only in Chrome");
+    expect(seen.map((s) => [s.url, s.body])).toEqual([
+      ["/record", { action: "start", agent: "Claude Code", source: "window", window: "Figma" }],
+      ["/record", { action: "pause", agent: "Claude Code" }],
+      ["/record", { action: "stop", agent: "Claude Code" }],
+    ]);
+  });
+
+  it("get_status says whether the desktop app is there", async () => {
+    await startApp(200, { ok: true, recorder: { recording: false, paused: false } });
+    const { client, close } = await connect();
+    const result = await client.callTool({ name: "get_status", arguments: {} });
+    await close();
+    expect(JSON.stringify(result.content)).toContain('\\"recording\\": false');
   });
 });
