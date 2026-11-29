@@ -80,6 +80,11 @@ export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
       );
     });
   const log = logger.child({ component: "mcp" });
+  // shortcut: remembered per server, so after an MCP restart stop_recording goes to the extension; ask the app's /status if that bites.
+  let desktopTake = false;
+  const agentName = () => server.server.getClientVersion()?.name;
+  const desktopRecord = (action: string, body: Record<string, unknown> = {}, timeout = 15_000) =>
+    desktopCall("/record", { method: "POST", body: { action, agent: agentName(), ...body } }, timeout);
 
   const server = new McpServer(
     { name: "recordful", title: "Recordful", version: deps.version },
@@ -130,7 +135,9 @@ export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
     },
     async () => {
       const status = await transport.status();
-      const base = { bridge: status.detail };
+      // The desktop app answers whether or not Chrome is connected.
+      const desktop = deps.desktop ? await deps.desktop("/status", {}, 2_000).catch(() => null) : undefined;
+      const base = { bridge: status.detail, ...(desktop === undefined ? {} : { desktop }) };
       if (!status.connected) return text({ ...base, recorder: null, hint: status.hint });
       try {
         return text({ ...base, recorder: await call(Method.StatusGet, {}) });
@@ -145,14 +152,43 @@ export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
     {
       title: "Start recording",
       description:
-        "Start a Recordful recording on the target tab using the user's saved Recordful settings (mode, microphone, camera, countdown). Resolves once capture is live, or reports why it could not start. Navigate to the page you want to show before calling this.",
-      inputSchema: { tabId, timeoutMs: waitMs },
+        "Start a Recordful recording using the user's saved Recordful settings (mode, microphone, camera, countdown). Resolves once capture is live, or reports why it could not start. By default the Chrome tab: navigate to the page you want to show first. With source \"screen\" or \"window\", the Recordful desktop app records the desktop instead (any app, no browser needed); stop, pause and resume then go to the app too.",
+      inputSchema: {
+        tabId,
+        timeoutMs: waitMs,
+        source: z
+          .enum(["tab", "screen", "window"])
+          .optional()
+          .describe(
+            "\"tab\" (default): Chrome, with the extension's recording mode. With the Recordful desktop app: \"screen\" a whole display, \"window\" one window by name (see list_windows).",
+          ),
+        window: pageParams[Method.ShotTake].window,
+        display: pageParams[Method.ShotTake].display,
+      },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    handle(async ({ tabId, timeoutMs }: { tabId?: number; timeoutMs?: number }) => {
-      const wait = timeoutMs ?? 30_000;
-      return call(Method.RecordingStart, { tabId, timeoutMs: wait }, wait);
-    }),
+    handle(
+      async ({
+        tabId,
+        timeoutMs,
+        source,
+        window,
+        display,
+      }: {
+        tabId?: number;
+        timeoutMs?: number;
+        source?: "tab" | "screen" | "window";
+        window?: string;
+        display?: number | "main";
+      }) => {
+        const wait = timeoutMs ?? 30_000;
+        if (!source || source === "tab") return call(Method.RecordingStart, { tabId, timeoutMs: wait }, wait);
+        // The app waits up to 60 s itself (countdown, a first permission prompt).
+        const started = await desktopRecord("start", { source, window, display }, 75_000);
+        desktopTake = true;
+        return started;
+      },
+    ),
   );
 
   server.registerTool(
@@ -165,6 +201,10 @@ export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     handle(async ({ timeoutMs }: { timeoutMs?: number }) => {
+      if (desktopTake) {
+        desktopTake = false;
+        return desktopRecord("stop", {}, 45_000);
+      }
       const wait = timeoutMs ?? 30_000;
       // After stopping, a local recording is written out (up to 20 s) and the
       // editor opens (up to 15 s) before the extension answers.
@@ -181,7 +221,7 @@ export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
       inputSchema: {},
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    handle(async () => call(Method.RecordingPause, {}, 10_000)),
+    handle(async () => (desktopTake ? desktopRecord("pause") : call(Method.RecordingPause, {}, 10_000))),
   );
 
   server.registerTool(
@@ -192,7 +232,7 @@ export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
       inputSchema: {},
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    handle(async () => call(Method.RecordingResume, {}, 10_000)),
+    handle(async () => (desktopTake ? desktopRecord("resume") : call(Method.RecordingResume, {}, 10_000))),
   );
 
   server.registerTool(
@@ -204,7 +244,11 @@ export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
       inputSchema: { label: z.string().trim().min(1).max(200).describe("What happens at this moment, in a few words.") },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    handle(async ({ label }: { label: string }) => call(Method.RecordingMarker, { label }, 10_000)),
+    handle(async ({ label }: { label: string }) => {
+      if (desktopTake)
+        throw new BridgeError(ErrorCode.InvalidParams, "Markers are only in Chrome recordings for now.");
+      return call(Method.RecordingMarker, { label }, 10_000);
+    }),
   );
 
   server.registerTool(
@@ -355,7 +399,7 @@ export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
         "/screenshot",
         {
           method: "POST",
-          body: { source, window, display, look: tab.look, agent: server.server.getClientVersion()?.name },
+          body: { source, window, display, look: tab.look, agent: agentName() },
         },
         // The user drags an area themselves.
         source === "area" ? 180_000 : 30_000,
