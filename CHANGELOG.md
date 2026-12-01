@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.0 (2026-12-01)
 
 Your AI app can make voice lines with the Recordful desktop app's eight English voices. Needs a desktop app with the Voice section, and Settings → AI agents → "Let AI agents screenshot and record" turned on.
 
