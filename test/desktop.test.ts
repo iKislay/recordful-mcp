@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -8,7 +8,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BridgeServer } from "../src/bridge/BridgeServer.js";
 import { loadConfig } from "../src/config.js";
-import { desktopCall } from "../src/desktop.js";
+import { desktopCall, desktopDownload, desktopInstalled } from "../src/desktop.js";
 import { silentLogger } from "../src/logger.js";
 import { createMcpServer } from "../src/mcp/createMcpServer.js";
 import { memoryPairings } from "./helpers/fakeExtension.js";
@@ -43,9 +43,22 @@ const startApp = async (first = 200, says: unknown = { ok: true, path: "/shot.pn
   writeFileSync(process.env.RECORDFUL_DESKTOP_AGENT_FILE!, JSON.stringify({ port, token: "t0ken" }));
 };
 
+const home = process.env.APPDATA;
+const xdg = process.env.XDG_CONFIG_HOME;
+/** The app's data folder, as it is once the app has been opened. */
+const install = () => {
+  const data =
+    process.platform === "darwin" ? join(dir, "Library", "Application Support", "Recordful") : join(dir, "Recordful");
+  mkdirSync(data, { recursive: true });
+};
+
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "recordful-desktop-"));
   process.env.RECORDFUL_DESKTOP_AGENT_FILE = join(dir, "desktop-agent.json");
+  // Where the app's data folder is looked for.
+  process.env.APPDATA = dir;
+  process.env.XDG_CONFIG_HOME = dir;
+  if (process.platform === "darwin") process.env.HOME = dir;
   seen.length = 0;
 });
 afterEach(async () => {
@@ -53,17 +66,51 @@ afterEach(async () => {
   app = null;
   rmSync(dir, { recursive: true, force: true });
   delete process.env.RECORDFUL_DESKTOP_AGENT_FILE;
+  if (home === undefined) delete process.env.APPDATA;
+  else process.env.APPDATA = home;
+  if (xdg === undefined) delete process.env.XDG_CONFIG_HOME;
+  else process.env.XDG_CONFIG_HOME = xdg;
+});
+
+describe("the desktop app's installer", () => {
+  it("is the exact file for this computer, else the download page", () => {
+    const at = "https://recordful.app/api/desktop/";
+    expect(desktopDownload("win32", "x64")).toBe(`${at}Recordful-windows-x64.exe`);
+    expect(desktopDownload("darwin", "arm64")).toBe(`${at}Recordful-arm64.dmg`);
+    expect(desktopDownload("darwin", "x64")).toBe(`${at}Recordful-x64.dmg`);
+    expect(desktopDownload("linux", "x64")).toBe(`${at}Recordful-linux-x64.AppImage`);
+    expect(desktopDownload("linux", "arm64")).toBe("https://recordful.app/download");
+  });
+
+  it("is known to be needed from the app's data folder", () => {
+    expect(desktopInstalled("win32", dir)).toBe(false);
+    mkdirSync(join(dir, "Recordful"));
+    expect(desktopInstalled("win32", dir)).toBe(true);
+    expect(desktopInstalled("darwin", dir)).toBe(false);
+    mkdirSync(join(dir, "Library", "Application Support", "Recordful"), { recursive: true });
+    expect(desktopInstalled("darwin", dir)).toBe(true);
+  });
 });
 
 describe("desktopCall", () => {
+  it("without the app: the download link, and the user is asked before Chrome is used", async () => {
+    await expect(desktopCall("/record")).rejects.toMatchObject({
+      code: "NOT_CONNECTED",
+      message: expect.stringContaining("isn't installed"),
+      data: { installed: false, download: desktopDownload(), hint: expect.stringMatching(/ask which they prefer/) },
+    });
+  });
+
   it("says how to turn it on when the app hasn't written its file", async () => {
+    install();
     await expect(desktopCall("/status")).rejects.toMatchObject({
       code: "NOT_CONNECTED",
-      data: { hint: expect.stringContaining("Let AI agents screenshot and record") },
+      data: { installed: true, hint: expect.stringContaining("Let AI agents screenshot and record") },
     });
   });
 
   it("says the app isn't running when nothing answers", async () => {
+    install();
     writeFileSync(process.env.RECORDFUL_DESKTOP_AGENT_FILE!, JSON.stringify({ port: 1, token: "x" }));
     await expect(desktopCall("/status")).rejects.toMatchObject({ message: expect.stringContaining("isn't running") });
   });
@@ -150,6 +197,14 @@ describe("take_screenshot from the desktop", () => {
       ["/record", { action: "pause", agent: "Claude Code" }],
       ["/record", { action: "stop", agent: "Claude Code" }],
     ]);
+  });
+
+  it("get_status has the download link when the app isn't there", async () => {
+    const { client, close } = await connect();
+    const result = await client.callTool({ name: "get_status", arguments: {} });
+    await close();
+    const [{ text }] = result.content as [{ text: string }];
+    expect(JSON.parse(text).desktop).toMatchObject({ ok: false, installed: false, download: desktopDownload() });
   });
 
   it("get_status says whether the desktop app is there", async () => {

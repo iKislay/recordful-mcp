@@ -129,14 +129,20 @@ export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
     {
       title: "Get recorder status",
       description:
-        "Report whether the Recordful extension is connected and what the recorder is doing (idle, starting, recording, paused), the selected recording mode, the active tab, and which capture permissions are granted. Safe to call any time.",
+        "Report whether the Recordful extension and the Recordful desktop app are connected (desktop.ok false says if the app is installed, with its download link) and what the recorder is doing (idle, starting, recording, paused), the selected recording mode, the active tab, and which capture permissions are granted. Safe to call any time.",
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async () => {
       const status = await transport.status();
       // The desktop app answers whether or not Chrome is connected.
-      const desktop = deps.desktop ? await deps.desktop("/status", {}, 2_000).catch(() => null) : undefined;
+      const desktop = deps.desktop
+        ? await deps.desktop("/status", {}, 2_000).catch((err: unknown) => ({
+            ok: false,
+            reason: err instanceof Error ? err.message : String(err),
+            ...(err instanceof BridgeError ? (err.data as object | undefined) : {}),
+          }))
+        : undefined;
       const base = { bridge: status.detail, ...(desktop === undefined ? {} : { desktop }) };
       if (!status.connected) return text({ ...base, recorder: null, hint: status.hint });
       try {
@@ -152,7 +158,7 @@ export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
     {
       title: "Start recording",
       description:
-        "Start a Recordful recording using the user's saved Recordful settings (mode, microphone, camera, countdown). Resolves once capture is live, or reports why it could not start. By default the Chrome tab: navigate to the page you want to show first. With source \"screen\" or \"window\", the Recordful desktop app records the desktop instead (any app, no browser needed); stop, pause and resume then go to the app too.",
+        "Start a Recordful recording using the user's saved Recordful settings (mode, microphone, camera, countdown). Resolves once capture is live, or reports why it could not start. Choose by what is recorded. A website or web app: leave source out, the Chrome extension records it; navigate to the page first. Anything outside the browser (a desktop app, a game, a terminal, the whole screen): source \"window\" or \"screen\", the Recordful desktop app records it, and stop, pause and resume go to the app too. If the app isn't there, the error has its exact download link: show it to the user and ask whether to install it or carry on with Chrome; never switch for them.",
       inputSchema: {
         tabId,
         timeoutMs: waitMs,
