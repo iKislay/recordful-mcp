@@ -12,12 +12,12 @@ import { Method } from "../protocol/methods.js";
 import { pageExtraWaitMs, pageParams, parsePageParams, type PageMethod } from "../protocol/page.js";
 import type { RecorderTransport, ServerCopy, Timeouts } from "./transport.js";
 import { hostedTools } from "./hostedTools.js";
-import { registerVideoTools } from "./videoTools.js";
+import { type Extra, progressFor, registerVideoTools } from "./videoTools.js";
 
 /** Calls the Recordful desktop app (src/desktop.ts); its JSON answer. */
 export type DesktopCall = (
   route: string,
-  init?: { method?: "GET" | "POST"; body?: unknown },
+  init?: { method?: "GET" | "POST"; body?: unknown; signal?: AbortSignal },
   timeoutMs?: number,
 ) => Promise<Record<string, unknown>>;
 
@@ -27,7 +27,7 @@ export interface RecordfulServerDeps {
   timeouts: Timeouts;
   logger: Logger;
   version: string;
-  /** The desktop app, for desktop screenshots; only where the server runs on the user's computer. */
+  /** The desktop app, for desktop screenshots, recordings and voices; only where the server runs on the user's computer. */
   desktop?: DesktopCall;
 }
 
@@ -76,7 +76,7 @@ export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
     (async () => {
       throw new BridgeError(
         ErrorCode.NotConnected,
-        "Desktop screenshots need recordful-mcp running on the user's computer, beside the Recordful desktop app.",
+        "This needs recordful-mcp running on the user's computer, beside the Recordful desktop app.",
       );
     });
   const log = logger.child({ component: "mcp" });
@@ -417,6 +417,61 @@ export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     handle(async () => desktopCall("/windows")),
+  );
+
+  // ---- voices (the desktop app's, made on the user's computer) ---------------
+
+  server.registerTool(
+    "list_voices",
+    {
+      title: "List voices",
+      description:
+        "List the AI voices the Recordful desktop app can speak with (id, name, description), and whether they can be used yet: ready false comes with next, what the user has to do first (the voices are a one-time download only they can start, in the app). Call it before generate_voice. Needs the Recordful desktop app with AI agents turned on in its Settings.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    handle(async () => desktopCall("/voices")),
+  );
+
+  server.registerTool(
+    "generate_voice",
+    {
+      title: "Generate a voice line",
+      description:
+        "Speak text with one of the Recordful desktop app's voices (English) and save it as a WAV file on the user's computer; returns its path and length in seconds. With at, it is also placed on the timeline of the project open in the app's editor, and must fit before the video's end. Costs the user AI credits: one per started minute of speech, charged for each line made, so confirm the script with them first and don't remake lines unasked. A failure says nothing was charged, or that asking for the same line again charges once. Made on the computer, about 4 to 5 times faster than it is spoken; split a long script into one line per section.",
+      inputSchema: {
+        text: z.string().trim().min(1).max(5000).describe("What to say, up to 5,000 characters."),
+        voice: z.string().trim().min(1).max(40).describe('A voice id from list_voices, e.g. "anna".'),
+        speed: z.number().min(0.8).max(1.3).optional().describe("0.8 to 1.3 (default 1)."),
+        at: z
+          .number()
+          .min(0)
+          .optional()
+          .describe(
+            "Where to place it in the project open in the app's editor, in seconds of the video as it plays. Leave it out to only save the file.",
+          ),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async (args: { text: string; voice: string; speed?: number; at?: number }, extra: Extra) => {
+      // Long lines take minutes: progress keeps clients that ask for it waiting.
+      const tell = progressFor(extra);
+      const beat = setInterval(() => void tell("Making the voice"), 10_000);
+      try {
+        // Under fetch's own five-minute limit. Gone before then, the app stops without charging.
+        return text(
+          await desktopCall(
+            "/voice",
+            { method: "POST", body: { ...args, agent: agentName() }, signal: extra.signal },
+            280_000,
+          ),
+        );
+      } catch (err) {
+        return failure(err);
+      } finally {
+        clearInterval(beat);
+      }
+    },
   );
 
   // ---- recordings: upload, videos, transcripts ------------------------------
