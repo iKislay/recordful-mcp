@@ -45,6 +45,13 @@ export const ErrorCode = {
   UploadInterrupted: "UPLOAD_INTERRUPTED",
   Forbidden: "FORBIDDEN",
   OutOfCredits: "OUT_OF_CREDITS",
+  // voices (the desktop app)
+  VoicesNotDownloaded: "VOICES_NOT_DOWNLOADED",
+  VoicesUnsupported: "VOICES_UNSUPPORTED",
+  VoiceBusy: "VOICE_BUSY",
+  VoiceCancelled: "VOICE_CANCELLED",
+  VoiceFailed: "VOICE_FAILED",
+  EditorNotOpen: "EDITOR_NOT_OPEN",
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

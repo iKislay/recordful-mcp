@@ -1,6 +1,7 @@
 // The Recordful desktop app, for screenshots of a whole screen, a window or an
 // area (take_screenshot with a desktop source, list_windows), and recordings of
-// a screen or a window (start_recording with a desktop source). Once the user
+// a screen or a window (start_recording with a desktop source), and voices
+// (list_voices, generate_voice). Once the user
 // turns on Settings → AI agents in the app, it opens a localhost endpoint and
 // writes its port and a token to ~/.recordful/desktop-agent.json, readable only
 // by that user. Nothing else connects it: no pairing, no extension.
@@ -24,7 +25,7 @@ const notTurnedOn = () =>
 /** Calls the desktop app; its JSON answer. */
 export async function desktopCall(
   route: string,
-  init: { method?: "GET" | "POST"; body?: unknown } = {},
+  init: { method?: "GET" | "POST"; body?: unknown; signal?: AbortSignal } = {},
   timeoutMs = 120_000,
 ): Promise<Record<string, unknown>> {
   let agent: { port?: unknown; token?: unknown };
@@ -43,20 +44,27 @@ export async function desktopCall(
         ...(init.body === undefined ? {} : { "content-type": "application/json" }),
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(init.signal ? [init.signal] : [])]),
     });
   } catch (err) {
     if (err instanceof Error && err.name === "TimeoutError")
       throw new BridgeError(ErrorCode.Timeout, `The desktop app didn't answer within ${timeoutMs / 1000}s.`);
+    if (init.signal?.aborted) throw new BridgeError(ErrorCode.Disconnected, "Cancelled.");
     throw new BridgeError(ErrorCode.NotConnected, "The Recordful desktop app isn't running.", {
       hint: "Ask the user to open the Recordful desktop app, then retry.",
     });
   }
   const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (response.status === 401) throw notTurnedOn();
+  if (response.status === 404)
+    throw new BridgeError(ErrorCode.UnknownMethod, "This version of the Recordful desktop app can't do that yet.", {
+      hint: "Ask the user to update the Recordful desktop app (https://recordful.app/download), then retry.",
+    });
   if (!response.ok)
     throw new BridgeError(
-      response.status === 400 ? ErrorCode.InvalidParams : ErrorCode.Internal,
+      // The app names what the agent can act on; older versions only answer 400 or 500.
+      Object.values(ErrorCode).find((code) => code === data.code) ??
+        (response.status === 400 ? ErrorCode.InvalidParams : ErrorCode.Internal),
       typeof data.error === "string" ? data.error : `The desktop app answered ${response.status}.`,
     );
   return data;
