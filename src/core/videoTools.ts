@@ -13,7 +13,7 @@ import { parseVideoParams, videoParams } from "../protocol/video.js";
 import { getVideoAndWait, transcriptAndWait, uploadAndWait, type Call, type Progress } from "../workflows.js";
 
 type Handle = (fn: () => Promise<unknown>) => Promise<CallToolResult>;
-type Extra = RequestHandlerExtra<ServerRequest, ServerNotification>;
+export type Extra = RequestHandlerExtra<ServerRequest, ServerNotification>;
 
 // Waits are bounded so a tool call always returns; the agent can call again.
 const waitTimeout = (fallback: number) =>
@@ -26,7 +26,7 @@ const waitTimeout = (fallback: number) =>
     .describe(`How long to wait, in milliseconds (default ${fallback}). If it runs out, call again to keep waiting.`);
 
 // MCP progress notifications, for clients that asked for them.
-const progressFor = (extra: Extra | undefined): Progress => {
+export const progressFor = (extra: Extra | undefined): Progress => {
   const token = extra?._meta?.progressToken;
   let step = 0;
   return async (message, progress, total) => {

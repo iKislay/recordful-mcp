@@ -9,6 +9,10 @@ Recordful is a Chrome extension that records the browser and opens the result in
 
 If the Recordful tools aren't loaded in this session (the app needs a restart to pick up a new MCP server), use the same steps through the shell: `npx -y recordful-mcp start | pause | resume | stop`, `recordful-mcp upload`, `recordful-mcp transcript` (add `--json` for machine-readable output; `recordful-mcp guide --json` lists everything). Page actions (navigate, click, type) are MCP tools, or `recordful-mcp call page.click '{"ref":"e3"}'`. Never fall back to your own browser tool to start or stop recording.
 
+## 0. Chrome or the desktop app
+
+A website or web app, including a local dev server: the Chrome extension, with the steps below. Anything outside the browser (a desktop app, a game, a terminal, the whole screen): the Recordful desktop app, see [Recording the desktop](#recording-the-desktop). If the desktop app isn't installed (`get_status` says `desktop.installed: false`, or the error does), tell the user it is better with the app, give them the exact `download` link, and ask whether to install it or carry on with the Chrome extension. Never switch for them.
+
 ## 1. Work out what to show
 
 Understand the feature the way a user sees it. If you or the user just built it, read the change (git diff, recent commits, routes, pages, components). List the screens and moments worth showing: the main path first, then at most one or two telling states (a validation error, an empty state). Leave out internals.
@@ -34,7 +38,7 @@ The first time on a computer:
 - `PAIRING_PENDING`: Recordful opened a window asking to approve you. Tell the user the 4-digit code from the error so they can check it matches, and ask them to click Allow. Then retry.
 - `PAIRING_DENIED`: stop and ask the user what they'd like to do.
 
-If Recordful or the MCP server isn't installed, point the user to https://github.com/iKislay/recordful-mcp#install.
+If the Chrome extension isn't installed, give the user https://chromewebstore.google.com/detail/hkcgjbkibidgbefehehenlmhjanjaopc. For the MCP server, point them to https://github.com/iKislay/recordful-mcp#install.
 
 ## 6. Record
 
@@ -72,4 +76,8 @@ For a screenshot of something outside the browser ("my Figma window", "my whole 
 
 ## Recording the desktop
 
-For a video of something outside the browser ("record my Figma window", "record my screen"): call `start_recording` with `source: "window"` and `window` set to part of its title or app name, or `source: "screen"` (optionally `display: 2`). It needs the same desktop app and switch, and no icon click. `pause_recording`, `resume_recording` and `stop_recording` then go to the app; `add_marker` is Chrome-only. The page tools only drive Chrome, so in another app tell the user when it's recording and let them do the walkthrough. `stop_recording` opens the video in the app's editor.
+For a video of something outside the browser ("record my Figma window", "record my screen"): call `start_recording` with `source: "window"` and `window` set to part of its title or app name, or `source: "screen"` (optionally `display: 2`). It needs the same desktop app and switch, and no icon click. `pause_recording`, `resume_recording` and `stop_recording` then go to the app; `add_marker` is Chrome-only. The page tools only drive Chrome, so in another app tell the user when it's recording and let them do the walkthrough. `stop_recording` opens the video in the app's editor. If the user chose Chrome because they don't have the app: they pick Screen in Recordful's popup, you call `start_recording` without `source`, and they answer Chrome's picker.
+
+## Voice lines
+
+For narration without a microphone ("read this out", "add a voiceover saying…"): call `list_voices`, agree the words and the voice with the user (each line costs AI credits, one per started minute), then call `generate_voice`. Pass `at` (seconds) to place it in the project open in the desktop app's editor; leave it out to get only the file. Make one line per section rather than one long one. It needs the same desktop app and switch as above, and the user downloads the voices once themselves (the editor's Voice section → Get voices).

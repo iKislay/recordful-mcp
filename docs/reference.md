@@ -19,6 +19,8 @@
 | `screenshot` | Returns what the tab shows right now, as an image (for the AI to look at) |
 | `take_screenshot` | Takes a Recordful screenshot and opens it in Recordful's screenshot editor, in the default look (a wallpaper matching its colours) or `look`: `3d` or a preset name. By default the handed-over tab (`mode`: `visible` or `page`); with the desktop app, `source`: `screen` (`display`), `window` (`window`: part of a title or app name) or `area` (the user drags it). Returns no image |
 | `list_windows` | The desktop's open windows (app and title), for `take_screenshot` with `source: "window"`. Needs the Recordful desktop app with AI agents turned on |
+| `list_voices` | The desktop app's AI voices (id, name, description), whether they are downloaded (`ready`), and what the user does if not (`next`). Needs the Recordful desktop app with AI agents turned on |
+| `generate_voice` | Speaks `text` (up to 5,000 characters, English) with `voice` at `speed` (0.8 to 1.3) and saves a WAV; returns its `path` and `seconds`. With `at`, also places it in the project open in the app's editor. One AI credit per started minute. Errors: `NOT_SIGNED_IN`, `OUT_OF_CREDITS`, `CLOUD_UNREACHABLE`, `VOICES_NOT_DOWNLOADED`, `VOICES_UNSUPPORTED`, `EDITOR_NOT_OPEN`, `VOICE_BUSY`, `VOICE_FAILED`, `VOICE_CANCELLED` |
 | `probe_capture` | Diagnostic: whether Recordful can capture the tab right now, and which permissions are granted |
 | `list_recordings` | Recordings saved on this computer, newest first, with their `takeId` and `videoId` once uploaded |
 | `upload_recording` | **Pro.** Uploads a local recording (default: the last one) and waits until it's up; returns the `videoId` and its view and edit links. Never uploads the same recording twice unless `force` |

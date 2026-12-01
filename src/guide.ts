@@ -22,6 +22,8 @@ export const MCP_TOOLS = [
   "screenshot",
   "take_screenshot",
   "list_windows",
+  "list_voices",
+  "generate_voice",
   "list_recordings",
   "upload_recording",
   "get_video",
