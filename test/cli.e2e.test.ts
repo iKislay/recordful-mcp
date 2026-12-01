@@ -87,7 +87,8 @@ beforeAll(async () => {
     RECORDFUL_BRIDGE_STATE_PATH: join(dir, "state.json"),
     RECORDFUL_BRIDGE_TOKEN: TOKEN,
     RECORDFUL_BRIDGE_ALLOWED_EXTENSION_IDS: "*",
-    RECORDFUL_BRIDGE_HELPER_IDLE_MS: "4000",
+    // Long enough that a slow tsx start between commands doesn't meet a helper on its way out.
+    RECORDFUL_BRIDGE_HELPER_IDLE_MS: "10000",
   };
   void keepConnecting();
 });
@@ -96,7 +97,7 @@ afterAll(async () => {
   stopReconnecting = true;
   extension?.close();
   // The helper exits on its own once idle; wait for the port to free up.
-  const deadline = Date.now() + 20_000;
+  const deadline = Date.now() + 25_000;
   while (Date.now() < deadline) {
     const free = await new Promise<boolean>((done) => {
       const s = createServer();
@@ -107,7 +108,7 @@ afterAll(async () => {
     await new Promise((r) => setTimeout(r, 250));
   }
   await rm(dir, { recursive: true, force: true });
-}, 30_000);
+}, 35_000);
 
 describe("recordful-mcp CLI", () => {
   it("status works with nothing running", async () => {
@@ -146,7 +147,7 @@ describe("recordful-mcp CLI", () => {
 
   it("transcript prints the text, json prints everything", async () => {
     const text = await run(["transcript"]);
-    expect(text.code).toBe(0);
+    expect(text.code, text.stderr).toBe(0);
     expect(text.stdout.trim()).toBe("Hello world.");
     const json = await run(["transcript", "--format", "json"]);
     expect(JSON.parse(json.stdout)).toMatchObject({ status: "done", text: "Hello world.", vtt: "WEBVTT" });
