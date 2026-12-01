@@ -6,6 +6,7 @@ Your AI app can make voice lines with the Recordful desktop app's eight English 
 
 - **`list_voices`**: the voices, whether they are downloaded, and what the user does if not. An AI never downloads them.
 - **`generate_voice`**: speaks up to 5,000 characters on the user's computer (`voice`, `speed` 0.8 to 1.3) and returns the saved WAV's path and length. With `at`, it is placed in the project open in the app's editor. One AI credit per started minute; a line refused or cancelled isn't charged.
+- **The right app by itself:** something outside the browser goes to the desktop app, a web page to the Chrome extension. Without the desktop app, the agent gets `installed: false` and the exact `download` link for the computer it runs on, and asks you whether to install it or carry on with Chrome. `get_status` shows the same (`desktop.ok`; it was `desktop: null`).
 - **Desktop errors keep their codes** (`OUT_OF_CREDITS`, `VOICES_NOT_DOWNLOADED`, `EDITOR_NOT_OPEN`…), and an older desktop app answers `UNKNOWN_METHOD` with how to update.
 
 ## 2.1.0 (2026-11-29)
