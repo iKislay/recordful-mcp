@@ -38,6 +38,8 @@ Screenshots of the desktop, not a browser tab (another app, the whole screen, a 
 
 Recording the desktop, not a browser tab (a demo of a desktop app, the whole screen): start_recording with source "screen" (display 1, 2… or "main") or "window" (window: part of its title or app name). Same app and switch, no icon click; it uses the app's saved recording settings. pause_recording, resume_recording and stop_recording then go to the app; add_marker is Chrome-only. Page tools only drive Chrome, so in another app you can't click for the user: tell them when it's recording and let them do the walkthrough, or record a Chrome window. stop_recording opens the take in the app's editor. get_status shows desktop: null when the app isn't reachable.
 
+Voices (a narration, a voiceover without a microphone): list_voices, then generate_voice with the words, a voice and, to place it in the project open in the app's editor, at (seconds). Same app and switch. English only, made on the user's computer. It costs AI credits (one per started minute, each line), so agree the script with the user first. The user downloads the voices once themselves, in the app; list_voices says when they still have to.
+
 Free and Pro:
 - Every plan: recording, page tools, and Recordful's editor (the video is saved on this computer and opens there).
 - Recordful Pro only: uploads, cloud videos (get_video) and transcripts (get_transcript), and most hosted tools.

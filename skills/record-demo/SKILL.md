@@ -73,3 +73,7 @@ For a screenshot of something outside the browser ("my Figma window", "my whole 
 ## Recording the desktop
 
 For a video of something outside the browser ("record my Figma window", "record my screen"): call `start_recording` with `source: "window"` and `window` set to part of its title or app name, or `source: "screen"` (optionally `display: 2`). It needs the same desktop app and switch, and no icon click. `pause_recording`, `resume_recording` and `stop_recording` then go to the app; `add_marker` is Chrome-only. The page tools only drive Chrome, so in another app tell the user when it's recording and let them do the walkthrough. `stop_recording` opens the video in the app's editor.
+
+## Voice lines
+
+For narration without a microphone ("read this out", "add a voiceover saying…"): call `list_voices`, agree the words and the voice with the user (each line costs AI credits, one per started minute), then call `generate_voice`. Pass `at` (seconds) to place it in the project open in the desktop app's editor; leave it out to get only the file. Make one line per section rather than one long one. It needs the same desktop app and switch as above, and the user downloads the voices once themselves (the editor's Voice section → Get voices).

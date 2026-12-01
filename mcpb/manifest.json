@@ -113,6 +113,14 @@
       "description": "The desktop's open windows, for a window screenshot (Recordful desktop app)"
     },
     {
+      "name": "list_voices",
+      "description": "The desktop app's AI voices, and whether they are downloaded (Recordful desktop app)"
+    },
+    {
+      "name": "generate_voice",
+      "description": "Speak a script with an AI voice, saved as a file or placed in the open project (Recordful desktop app, AI credits)"
+    },
+    {
       "name": "get_summary",
       "description": "AI summary and chapters of a video; writes one on request (Pro, AI credits)"
     },
