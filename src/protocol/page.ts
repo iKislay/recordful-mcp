@@ -64,9 +64,39 @@ export const pageParams = {
       .enum(["page", "viewport"])
       .optional()
       .describe('"page" (default) lists elements on the whole page; "viewport" only those currently visible.'),
+    includeHidden: z
+      .boolean()
+      .optional()
+      .describe("Also list elements on the page that aren't seen (see-through until hovered, or hidden), marked hidden with why, and say what covers covered ones."),
+    query: z.string().trim().min(1).max(200).optional().describe("Only elements whose name, role or value contains this (case-insensitive)."),
+    role: z.string().trim().min(1).max(40).optional().describe('Only elements of this role, e.g. "button", "link", "textbox".'),
+    within: ElementRef.optional().describe("Only elements inside this one, e.g. a dialog or a card."),
+    changed: z
+      .boolean()
+      .optional()
+      .describe("Only what is new or different since the last full snapshot, plus removed: the refs that went."),
   },
   [Method.PageClick]: {
+    ref: ElementRef.optional().describe('Element ref from the latest snapshot, e.g. "e12". Give ref, or x and y.'),
+    x: z.number().min(0).optional().describe("Instead of ref: a point of the viewport to click, in CSS pixels from its left (a snapshot box's x plus half its width)."),
+    y: z.number().min(0).optional().describe("With x: from the viewport's top."),
+    force: z
+      .boolean()
+      .optional()
+      .describe("Click even if the element stays hidden or something covers it. Hover-only controls don't need it: they are hovered first."),
+  },
+  [Method.PageHover]: {
     ref: ElementRef,
+  },
+  [Method.PageAwaitUser]: {
+    prompt: z.string().trim().min(1).max(300).describe('What the person should do, e.g. "Pick three photos in the file picker, then press Done".'),
+    timeoutMs: z
+      .number()
+      .int()
+      .min(5_000)
+      .max(600_000)
+      .optional()
+      .describe("How long to wait for Done, in milliseconds (default 300000, five minutes)."),
   },
   [Method.PageType]: {
     ref: ElementRef,
@@ -162,6 +192,9 @@ export const pageParams = {
 export type PageMethod = keyof typeof pageParams;
 export type PageParams<M extends PageMethod> = z.infer<z.ZodObject<(typeof pageParams)[M]>>;
 
+// Some methods are reached through tools of their own (set_files, see_edit…)
+// rather than as page tools; their params are checked there.
+
 export const isPageMethod = (method: string): method is PageMethod =>
   Object.prototype.hasOwnProperty.call(pageParams, method);
 
@@ -184,6 +217,14 @@ export const parsePageParams = <M extends PageMethod>(method: M, params: unknown
   }
   const parsed = result.data as Record<string, unknown>;
   if (method === Method.PageScroll) exactlyOne(parsed, "ref", "direction");
+  if (method === Method.PageClick) {
+    if (parsed.ref === undefined && (parsed.x === undefined || parsed.y === undefined)) {
+      throw new BridgeError(ErrorCode.InvalidParams, "Give ref, or x and y.");
+    }
+    if (parsed.ref !== undefined && (parsed.x !== undefined || parsed.y !== undefined)) {
+      throw new BridgeError(ErrorCode.InvalidParams, "Give ref, or x and y, not both.");
+    }
+  }
   if (method === Method.PageWaitFor) exactlyOne(parsed, "text", "ref");
   if (method === Method.PageScroll && parsed.amount !== undefined && parsed.direction === undefined) {
     throw new BridgeError(ErrorCode.InvalidParams, "amount only applies with direction.");
@@ -198,8 +239,12 @@ export const pageExtraWaitMs = (method: PageMethod, params: Record<string, unkno
     case Method.PageNavigate:
       return typeof params.timeoutMs === "number" ? params.timeoutMs : 20_000;
     case Method.PageClick:
-      // Motion, then up to 10s for a navigation the click started.
-      return 12_000;
+      // A hover first, motion, then up to 10s for a navigation the click started.
+      return 13_000;
+    case Method.PageHover:
+      return 5_000;
+    case Method.PageAwaitUser:
+      return typeof params.timeoutMs === "number" ? params.timeoutMs : 300_000;
     case Method.PageType: {
       const text = typeof params.text === "string" ? params.text : "";
       const delay = typeof params.delayMs === "number" ? params.delayMs : 70;

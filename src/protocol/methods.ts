@@ -19,6 +19,17 @@ export const Method = {
   PageScroll: "page.scroll",
   PageWaitFor: "page.waitFor",
   PageScreenshot: "page.screenshot",
+  PageHover: "page.hover",
+  // A file for page.setFiles, sent in pieces under the frame cap.
+  PageFilePart: "page.filePart",
+  PageSetFiles: "page.setFiles",
+  // A note in the page asking the person to do a step, until they press Done.
+  PageAwaitUser: "page.awaitUser",
+  // Work in recordful.app tabs: pictures of a video as edited, the editor
+  // opened at a moment, voice lines made there.
+  AppStills: "app.stills",
+  AppOpenEditor: "app.openEditor",
+  AppMakeVoiceLines: "app.makeVoiceLines",
   // A Recordful screenshot of that tab, opened in the screenshot editor.
   ShotTake: "shot.take",
   // Recordings once they exist: uploads, cloud videos, transcripts (see video.ts).
