@@ -4,19 +4,27 @@
 
 | Tool | What it does |
 | --- | --- |
-| `get_status` | Connection, pairing, recorder state (`idle`, `starting`, `recording`, `paused`), recording mode, the tab handed over |
+| `get_status` | Connection, pairing, recorder state (`idle`, `starting`, `recording`, `paused`), recording mode and what it will capture (`willCapture`), the tab handed over |
 | `start_recording` | Starts recording the handed-over tab with your Recordful settings (mode, microphone, camera, countdown); returns once capture is live |
 | `pause_recording` / `resume_recording` | Pause and resume, so thinking time stays out of the video |
-| `add_marker` | Labels this moment of the running recording, timed in the video with pauses left out |
-| `stop_recording` | Stops; Recordful opens its editor and the tool returns the editor tab and the markers |
+| `add_marker` | Labels this moment of the running recording, timed in the video with pauses left out. Edits can name markers instead of seconds |
+| `hold` | Waits `ms` with the recording running, so viewers can take in the screen; marks it so `remove_idle` keeps it |
+| `await_user` | Shows a note with a Done button asking the user to do a step (a file picker, a sign-in) and waits for Done; marks the wait while recording |
+| `stop_recording` | Stops; Recordful opens its editor and the tool returns the editor tab and the markers. A cloud recording gets `title` and `visibility` (an untitled one is named after the page), and a note when it is public |
 | `navigate` | Opens an http(s) URL in the handed-over tab and waits for it to load |
-| `snapshot` | Lists interactive elements and headings, each with a ref (`e12`), role, name, value or state, and position |
-| `click` | Glides Recordful's cursor to the element and clicks it, with a click highlight in the video |
+| `snapshot` | Lists interactive elements and headings, each with a ref (`e12`), role, name, value or state, and position. `includeHidden` adds controls shown only on hover; `query`, `role`, `within` narrow it; `changed` lists only what changed. `window.toolbarHeight` is for cropping the browser bar |
+| `find` | Elements whose name, role or value contains `query`, hidden ones included |
+| `click` | Glides Recordful's cursor to the element and clicks it, with a click highlight in the video. A hover-only control is hovered first; `force` clicks a covered or hidden one; `x`, `y` clicks a point |
+| `hover` | Rests the cursor on an element; the page's hover styles apply, so hover-only controls appear (`revealed` lists them) |
+| `set_files` | Attaches files from this computer (`paths`) to a file field or drop area, with no file picker |
 | `type` | Types into a field at a human pace (or picks an option in a dropdown) |
 | `press` | Presses a key (Enter, Tab, Escape, arrows, `Shift+Tab`, `Control+a`…) and performs its usual effect |
 | `scroll` | Scrolls smoothly to an element, or by an amount in a direction |
 | `wait_for` | Waits for text or an element to appear or go away; keeps waiting across page loads |
-| `screenshot` | Returns what the tab shows right now, as an image (for the AI to look at) |
+| `screenshot` | Returns what the tab shows right now, as an image (for the AI to look at); a tab behind another is brought to the front for it |
+| `see_edit` | **Pro.** Pictures of a video as edited (zooms, crop, background, shapes, captions, graphics): up to 4 `times`, or a 16-frame sheet from `from` to `to`. Drawn by recordful.app in a background tab |
+| `open_editor` | Opens a video in the web editor at a moment (`t`) and a panel, for a step the user does |
+| `make_voice_lines` | **Pro.** Makes a video's waiting voice lines in the web editor in a background tab and saves them; spends AI credits |
 | `take_screenshot` | Takes a Recordful screenshot and opens it in Recordful's screenshot editor, in the default look (a wallpaper matching its colours) or `look`: `3d` or a preset name. By default the handed-over tab (`mode`: `visible` or `page`); with the desktop app, `source`: `screen` (`display`), `window` (`window`: part of a title or app name) or `area` (the user drags it). Returns no image |
 | `list_windows` | The desktop's open windows (app and title), for `take_screenshot` with `source: "window"`. Needs the Recordful desktop app with AI agents turned on |
 | `list_voices` | The desktop app's AI voices (id, name, description), whether they are downloaded (`ready`), and what the user does if not (`next`). Needs the Recordful desktop app with AI agents turned on |
@@ -37,7 +45,7 @@ Tools that wait report MCP progress (upload percentage, transcription) to apps t
 
 `get_status` reports `recorder.account.plan`: `pro`, `free`, `signed-out`, or `unavailable` (a build without cloud features). Recording, page tools and the editor work on every plan. Uploads, cloud videos and transcripts need Pro: on other plans they fail at once with `PRO_REQUIRED` or `NOT_SIGNED_IN`, whose message says what still works and whose `data` carries `plan` and `upgradeUrl`. Hosted tools use the hosted codes instead: `forbidden` for a Pro tool on another plan (`create_checkout_link` gives an upgrade link), `unauthorized` for a sign-in that no longer works.
 
-Page tools use synthetic browser events. Links, buttons, checkboxes, form fields and form submits work. Native dropdown popups, file pickers, content inside iframes, and actions that need a real user gesture (opening pop-up windows, the clipboard) don't. Details: [protocol.md](protocol.md#page-methods).
+Page tools use synthetic browser events. Links, buttons, checkboxes, form fields and form submits work. Native dropdown popups, content inside iframes, and actions that need a real user gesture (opening pop-up windows, the clipboard) don't; files go in with `set_files` instead of the picker, and `await_user` hands a step to the user. Details: [protocol.md](protocol.md#page-methods).
 
 ## Prompt
 
