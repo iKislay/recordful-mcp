@@ -13,8 +13,9 @@ The edit tools are on Recordful's hosted connector (https://recordful.app/mcp) a
 
 ## 2. Look before you change
 
-- `get_timeline`: clips, zooms, captions, frame, background, audio, and the edit's `version`. Every time is in seconds of the video as it plays now.
-- `get_storyboard`: 16 frames on one sheet to see what happens when. `get_video_frame` looks closer at one moment. On `not_ready`, call again after `retryAfterSeconds`.
+- `get_timeline`: clips, zooms, captions, frame, background, audio, markers and the edit's `version`. Every time is in seconds of the video as it plays now. A clip with a `look` of its own (listed in `frame.clipsWithOwnLook`) keeps its background, corners and crop whatever `set_frame` does: change those with `copy_clip_look` or `set_crop`, and keep the user's design.
+- `get_storyboard`: 16 frames of the recording on one sheet to see what happens when. `get_video_frame` looks closer at one moment. Both wait while the pictures are taken; on `not_ready`, call again after `retryAfterSeconds`.
+- `get_mouse_events`: the recorded clicks, numbered, with the control each hit.
 - `get_transcript` (with `query` on long videos) to find a moment by what was said.
 
 ## 3. Plan and show it
@@ -23,14 +24,19 @@ Write the change as a short list of operations with their times (for example: cu
 
 ## 4. Apply it in one call
 
-`apply_video_edits` with `videoId`, `operations` (each `{ type, ... }`: `cut_range`, `add_zoom`, `set_frame`, `set_background`, `set_aspect_ratio`, `add_captions`, `set_clip_speed`, and the rest its description lists) and `expectedVersion` from `get_timeline`. It is all or nothing, and the operations run in order on the edit the one before left, so after a `cut_range` later times move earlier: put cuts last, or work from the end of the video backwards.
+`apply_video_edits` with `videoId`, `operations` (each `{ type, ... }`: `cut_range`, `remove_idle`, `add_zoom`, `set_crop`, `set_frame`, `set_background`, `set_aspect_ratio`, `add_captions`, `set_speed_range`, and the rest its description lists) and `expectedVersion` from `get_timeline`. It is all or nothing, and the operations run in order on the edit the one before left, so after a `cut_range` later times move earlier. Avoid working out shifted times:
+- Name markers instead of seconds (`cut_range` `fromMarker`/`toMarker`, `add_zoom` `atMarker`, `set_speed_range` `fromMarker`/`toMarker`), and clicks (`add_zoom` and `add_shape` `onClick`): they stay on their moment, and a zoom on a click lands on it through the crop and padding.
+- Pass `dryRun: true` first to see the resulting timeline without saving.
+- Zooms, shapes, captions, markers and voice lines move with cuts on their own.
+
+`remove_idle` cuts the dead air of a recording with no speech (where nothing on screen changes); `remove_silences` needs a transcript.
 
 - `invalid_argument`: nothing applied; fix the named operation and retry.
 - `edit_conflict`: the video changed meanwhile (the user may be editing it). Read `get_timeline` again, re-plan, retry.
 
 ## 5. Check it
 
-`get_storyboard` again (or `get_video_frame` at the changed moments) and the returned `timeline`. Then give the user `get_live_preview_link` or the video's `viewUrl` and say in a line what changed.
+`see_edit` (through recordful-mcp with Chrome) shows the video as edited, with zooms, crop, background, shapes and graphics: pass the moments you changed as `times`, or `from`/`to` around a zoom for a 16-frame sheet of its timing. `get_storyboard` and `get_video_frame` show the raw recording only. Fix what looks wrong, then give the user `get_live_preview_link` or the video's `viewUrl` and say in a line what changed. When a step needs the user, `open_editor` opens it at a moment and panel.
 
 ## Rules
 

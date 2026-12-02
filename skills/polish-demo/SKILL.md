@@ -15,13 +15,14 @@ These tools are on Recordful's hosted connector (https://recordful.app/mcp) and 
 
 Tell the user, in a few lines, what you will do from this list, and wait for their yes:
 
-- **Zooms**: `generate_auto_zooms` makes one on each burst of clicks (fails if no clicks were recorded; then place `add_zoom` by hand on the key moments from the storyboard).
+- **Zooms**: `generate_auto_zooms` makes one on each burst of clicks; `add_zoom` with `onClick` (from `get_mouse_events`' `clicks`) puts one on a single click. With no clicks recorded, place `add_zoom` by hand on the key moments from the storyboard.
+- **Crop**: a screen or window recording shows the browser's toolbar: `set_crop` with `clip: "all"` cuts it off.
 - **Look**: `list_backgrounds`, then `set_background` (a gradient or image that suits the product's colours) and `set_frame` (for example `padding: 60`, `radius: 16`, `shadow: 40`).
 - **Clicks**: `set_cursor_effects` (for example `effect: "ripple"`; a `sound` only if the user wants one).
 - **Voice**: `set_voice_enhancement` with `noiseAndEcho: true`, `mouthSounds: true`, `breaths: true`.
 - **Captions**: `add_captions`, then `set_caption_style`.
 - **Chapters**: for videos over about 2 minutes, `get_chapters` (or the AI ones in `get_summary`, which spends credits if none exists yet: ask first), then `set_chapters` with a title at each new part.
-- **Tighten** (optional): `remove_fillers` and `remove_silences`; for real mistakes use the remove-mistakes skill.
+- **Tighten** (optional): `remove_idle` for dead air on screen, `remove_fillers` and `remove_silences` for speech; for real mistakes use the remove-mistakes skill.
 
 ## 3. Apply
 
@@ -29,7 +30,7 @@ Run the edit operations in one `apply_video_edits` with `expectedVersion` from `
 
 ## 4. Check
 
-`get_storyboard` and `get_video_frame` on a zoomed moment, then give the user `get_live_preview_link` and a line per change. The voice clean-up is processed in the browser as the video plays and in its export, so it doesn't show in frames.
+`see_edit` on a zoomed moment and a sheet of the whole video (it shows the edit, not the raw recording), then give the user `get_live_preview_link` and a line per change. The voice clean-up is processed in the browser as the video plays and in its export, so it doesn't show in frames.
 
 ## Rules
 
