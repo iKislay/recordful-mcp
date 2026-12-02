@@ -2,6 +2,7 @@
 // loopback bridge, with the text that fits an AI app on this computer
 // (pairing codes, AI agents switch, localhost apps). cli.ts and the tests use
 // this; the hosted server builds the same core with its own transport and copy.
+import { readFile } from "node:fs/promises";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Bridge } from "../bridge/BridgeServer.js";
 import type { BridgeConfig } from "../config.js";
@@ -104,6 +105,7 @@ export const createMcpServer = (deps: McpServerDeps): McpServer => {
     logger: deps.logger,
     version: deps.version,
     desktop: desktopCall,
+    readLocalFile: (path) => readFile(path),
   });
   registerSkills(server);
   return server;
