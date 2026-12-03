@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.3.0 (2026-12-03)
+
+Fixes for what an AI agent ran into while recording and editing a real demo. Needs Recordful extension 4.15.0; the hosted tools below are live on recordful.app for every version.
+
+- **Hover-only controls:** `click` hovers a see-through control first, so it shows in the video and works; `hover(ref)` rests the cursor and applies the page's own `:hover` styles; `find(query)` and `snapshot({ includeHidden })` list hidden and covered elements and say why. `click` also takes `force` and `x`, `y`, and names the element as it was before the click.
+- **`set_files(ref, paths)`** attaches files to a file field or drop area with no file picker.
+- **`await_user(prompt)`** shows a note with a Done button and waits; the wait is marked while recording. **`hold(ms)`** dwells on a screen and marks it so `remove_idle` keeps it.
+- **Tab** follows the browser's focus order, see-through controls included, and says what took focus. `snapshot` adds `query`, `role`, `within`, `changed` and the browser window's size (`toolbarHeight`, for cropping). `screenshot` works on a tab behind another.
+- **`get_status`** says what the recording mode will capture and where it is set. **`stop_recording`** takes `title` and `visibility`, names an untitled cloud video after the page and warns when it is public.
+- **`see_edit`** shows a video as edited (zooms, crop, background, shapes, captions, graphics), drawn by recordful.app in a background tab. **`open_editor`** opens the editor at a moment and panel. **`make_voice_lines`** makes waiting voice lines without the user pressing Make now.
+- **Hosted, by proxy:** `remove_idle`, `set_crop`, `copy_clip_look`, `set_speed_range`, `update_voice_line`; markers and recorded clicks as anchors (`fromMarker`, `toMarker`, `atMarker`, `onClick`); `dryRun` on `apply_video_edits`; frames that wait instead of answering `not_ready`; clip looks, crop and `camera.recorded` in `get_timeline`; real voice-line lengths and overlaps in `get_audio`. An open editor no longer saves over an agent's newer edit.
+- **Skills:** record-demo plans hand-offs and the clean-up order; edit-video and polish-demo use markers, clicks, `dryRun` and `see_edit`.
+
 ## 2.2.0 (2026-12-01)
 
 Your AI app can make voice lines with the Recordful desktop app's eight English voices. Needs a desktop app with the Voice section, and Settings → AI agents → "Let AI agents screenshot and record" turned on.
