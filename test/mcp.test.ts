@@ -50,23 +50,31 @@ describe("MCP tools", () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       "add_marker",
+      "await_user",
       "click",
+      "find",
       "generate_voice",
       "get_status",
       "get_storage",
       "get_summary",
       "get_transcript",
       "get_video",
+      "hold",
+      "hover",
       "list_recordings",
       "list_voices",
       "list_windows",
+      "make_voice_lines",
       "navigate",
+      "open_editor",
       "pause_recording",
       "press",
       "probe_capture",
       "resume_recording",
       "screenshot",
       "scroll",
+      "see_edit",
+      "set_files",
       "snapshot",
       "start_recording",
       "stop_recording",
@@ -187,6 +195,95 @@ describe("MCP page tools", () => {
     ]);
   });
 
+  it("forwards hover, find, forced and point clicks, and await_user", async () => {
+    const { seen, record } = recording();
+    const { client } = await setup({
+      "page.hover": record("page.hover", { hovered: { ref: "e3" } }),
+      "page.snapshot": record("page.snapshot", { elements: [] }),
+      "page.click": record("page.click"),
+      "page.awaitUser": record("page.awaitUser", { done: true }),
+    });
+    for (const [name, args] of [
+      ["hover", { ref: "e3" }],
+      ["find", { query: "favourite" }],
+      ["click", { ref: "e4", force: true }],
+      ["click", { x: 120, y: 80 }],
+      ["await_user", { prompt: "Pick the photos, then press Done" }],
+    ] as const) {
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.isError, name).toBeFalsy();
+    }
+    expect(seen).toEqual([
+      { method: "page.hover", params: { ref: "e3" } },
+      { method: "page.snapshot", params: { query: "favourite", includeHidden: true } },
+      { method: "page.click", params: { ref: "e4", force: true } },
+      { method: "page.click", params: { x: 120, y: 80 } },
+      { method: "page.awaitUser", params: { prompt: "Pick the photos, then press Done" } },
+    ]);
+  });
+
+  it("set_files sends each file in pieces, then attaches them", async () => {
+    const { mkdtempSync, writeFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync(join(tmpdir(), "set-files-"));
+    const big = join(dir, "photo.JPG");
+    writeFileSync(big, Buffer.alloc(1_000_000, 7));
+    const small = join(dir, "notes.txt");
+    writeFileSync(small, "hi");
+    const parts: Record<string, string[]> = {};
+    let attached: unknown = null;
+    const { client } = await setup({
+      "page.filePart": (p) => {
+        const { id, data } = p as { id: string; data: string };
+        (parts[id] ??= []).push(data);
+        return { received: parts[id].length };
+      },
+      "page.setFiles": (p) => {
+        attached = p;
+        return { attached: ["photo.JPG", "notes.txt"] };
+      },
+    });
+    const result = await client.callTool({ name: "set_files", arguments: { ref: "e9", paths: [big, small] } });
+    expect(result.isError).toBeFalsy();
+    const ids = Object.keys(parts);
+    expect(ids).toHaveLength(2);
+    expect(parts[ids[0]!]!.length).toBeGreaterThan(1);
+    expect(Buffer.from(parts[ids[0]!]!.join(""), "base64")).toEqual(Buffer.alloc(1_000_000, 7));
+    expect(Buffer.from(parts[ids[1]!]!.join(""), "base64").toString()).toBe("hi");
+    expect(attached).toEqual({
+      ref: "e9",
+      files: [
+        { id: ids[0], name: "photo.JPG", type: "image/jpeg" },
+        { id: ids[1], name: "notes.txt", type: "text/plain" },
+      ],
+    });
+  });
+
+  it("hold waits and marks the hold while recording", async () => {
+    const { seen, record } = recording();
+    const { client } = await setup({ "recording.marker": record("recording.marker", { count: 1 }) });
+    const started = Date.now();
+    const result = await client.callTool({ name: "hold", arguments: { ms: 300 } });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(290);
+    expect(textOf(result)).toEqual({ held: 300, marked: true });
+    expect(seen).toEqual([{ method: "recording.marker", params: { label: "hold 0.3s" } }]);
+  });
+
+  it("stop_recording names an untitled cloud video after the page and says when it is public", async () => {
+    const { seen, record } = recording();
+    const { client } = await setup({
+      "status.get": () => ({ agent: { armedTab: { title: "Client gallery" } } }),
+      "recording.stop": () => ({ outcome: "stopped", recording: { kind: "cloud", videoId: "vid123456" } }),
+      "video.get": () => ({ videoId: "vid123456", title: "Untitled video - 02 Dec 2026", visibility: "public" }),
+      "video.update": record("video.update", { videoId: "vid123456", title: "Client gallery", visibility: "public" }),
+    });
+    const result = textOf(await client.callTool({ name: "stop_recording", arguments: {} }));
+    expect(seen).toEqual([{ method: "video.update", params: { videoId: "vid123456", title: "Client gallery" } }]);
+    expect(result.title).toBe("Client gallery");
+    expect(result.visibilityNote).toMatch(/public/);
+  });
+
   it("add_marker sends a trimmed label and refuses an empty one", async () => {
     const { seen, record } = recording();
     const { client } = await setup({
@@ -205,6 +302,10 @@ describe("MCP page tools", () => {
     ["navigate", { url: "/relative" }],
     ["click", { ref: "button" }],
     ["click", {}],
+    ["click", { x: 10 }],
+    ["click", { ref: "e1", x: 10, y: 10 }],
+    ["hover", {}],
+    ["await_user", { prompt: "" }],
     ["type", { ref: "e1", text: "x".repeat(2_001) }],
     ["type", { ref: "e1", text: "hi", delayMs: 1_000 }],
     ["press", { key: "Enter Enter" }],

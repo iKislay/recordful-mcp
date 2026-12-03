@@ -9,7 +9,7 @@ import { z } from "zod";
 import type { Logger } from "../logger.js";
 import { BridgeError, ErrorCode } from "../protocol/errors.js";
 import { Method } from "../protocol/methods.js";
-import { pageExtraWaitMs, pageParams, parsePageParams, type PageMethod } from "../protocol/page.js";
+import { ElementRef, pageExtraWaitMs, pageParams, parsePageParams, type PageMethod } from "../protocol/page.js";
 import type { RecorderTransport, ServerCopy, Timeouts } from "./transport.js";
 import { hostedTools } from "./hostedTools.js";
 import { type Extra, progressFor, registerVideoTools } from "./videoTools.js";
@@ -29,6 +29,8 @@ export interface RecordfulServerDeps {
   version: string;
   /** The desktop app, for desktop screenshots, recordings and voices; only where the server runs on the user's computer. */
   desktop?: DesktopCall;
+  /** Reads a file on the user's computer, for set_files; only where the server runs there. */
+  readLocalFile?: (path: string) => Promise<Uint8Array>;
 }
 
 
@@ -51,6 +53,39 @@ const failure = (err: unknown): CallToolResult => {
       },
     ],
   };
+};
+
+// set_files: the most bytes it attaches, the size of each piece sent (base64,
+// under the bridge's 1 MiB frame), and types by extension.
+const MAX_FILES_BYTES = 50 * 1024 * 1024;
+const FILE_PART = 600 * 1024;
+const MIME: Record<string, string> = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".heic": "image/heic",
+  ".svg": "image/svg+xml",
+  ".pdf": "application/pdf",
+  ".mp4": "video/mp4",
+  ".mov": "video/quicktime",
+  ".webm": "video/webm",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".csv": "text/csv",
+  ".txt": "text/plain",
+  ".json": "application/json",
+  ".zip": "application/zip",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+};
+
+/** Bytes as base64, in pieces so a big file doesn't overflow the call stack. */
+const toBase64 = (bytes: Uint8Array) => {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
 };
 
 // Upper bound on how long the extension may spend inside a recording call.
@@ -202,19 +237,60 @@ export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
     {
       title: "Stop recording",
       description:
-        'Stop the current Recordful recording. Recordful then opens its editor with the recording, exactly as when the user clicks Stop. Returns where it went: recording.kind "cloud" (Recordful Pro: already uploading, with its videoId and links) or "local" (saved on this computer as takeId; upload_recording uploads it), plus the markers add_marker placed.',
-      inputSchema: { timeoutMs: waitMs },
+        'Stop the current Recordful recording. Recordful then opens its editor with the recording, exactly as when the user clicks Stop. Returns where it went: recording.kind "cloud" (Recordful Pro: already uploading, with its videoId and links) or "local" (saved on this computer as takeId; upload_recording uploads it, with title and visibility), plus the markers add_marker placed. For a cloud recording, title and visibility are set at once (an untitled one is named after the page), and the answer says who can watch it: workspaces often make new videos public, so check before sharing a page with private data on it.',
+      inputSchema: {
+        timeoutMs: waitMs,
+        title: z.string().trim().min(1).max(200).optional().describe("The video's title (cloud recordings). Default: the page's title."),
+        visibility: z
+          .enum(["public", "workspace", "private"])
+          .optional()
+          .describe('Who can watch it (cloud recordings): "public" anyone with the link, "workspace" its members, "private" only you. Default: the workspace\'s setting.'),
+      },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    handle(async ({ timeoutMs }: { timeoutMs?: number }) => {
+    handle(async ({ timeoutMs, title, visibility }: { timeoutMs?: number; title?: string; visibility?: string }) => {
       if (desktopTake) {
         desktopTake = false;
         return desktopRecord("stop", {}, 45_000);
       }
       const wait = timeoutMs ?? 30_000;
+      // The page's title names an untitled video.
+      const status = (await call(Method.StatusGet, {}).catch(() => null)) as {
+        agent?: { armedTab?: { title?: string | null } | null };
+        activeTab?: { title?: string | null } | null;
+      } | null;
+      const pageTitle = status?.agent?.armedTab?.title ?? status?.activeTab?.title ?? null;
       // After stopping, a local recording is written out (up to 20 s) and the
       // editor opens (up to 15 s) before the extension answers.
-      return call(Method.RecordingStop, { timeoutMs: wait }, wait + 40_000);
+      const stopped = (await call(Method.RecordingStop, { timeoutMs: wait }, wait + 40_000)) as {
+        recording?: { kind?: string; videoId?: string };
+        hint?: string;
+      };
+      const videoId = stopped.recording?.kind === "cloud" ? stopped.recording.videoId : undefined;
+      if (!videoId) {
+        return title || visibility
+          ? { ...stopped, note: "title and visibility apply to cloud recordings; pass them to upload_recording for this one." }
+          : stopped;
+      }
+      const current = (await call(Method.VideoGet, { videoId }, 40_000).catch(() => null)) as {
+        title?: string;
+        visibility?: string;
+      } | null;
+      const name = title ?? (current?.title && /^untitled/i.test(current.title) && pageTitle ? pageTitle.slice(0, 200) : undefined);
+      let video = current;
+      if (name || visibility) {
+        video = (await call(Method.VideoUpdate, { videoId, ...(name ? { title: name } : {}), ...(visibility ? { visibility } : {}) }, 40_000).catch(
+          (err: unknown) => ({ ...current, updateFailed: err instanceof Error ? err.message : String(err) }),
+        )) as typeof current;
+      }
+      return {
+        ...stopped,
+        title: video?.title ?? null,
+        visibility: video?.visibility ?? null,
+        ...(video?.visibility === "public"
+          ? { visibilityNote: "This video is public: anyone with its link can watch it. If the page showed anything private, call set_visibility (or update_video) to make it workspace or private." }
+          : {}),
+      };
     }),
   );
 
@@ -246,7 +322,7 @@ export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
     {
       title: "Add a marker",
       description:
-        'Mark this moment of the running recording with a short label ("signed in", "error shown"). It is timed on the video clock, pauses left out, and stop_recording returns every marker as { atMs, label }, so you can point the user to moments or edit around them later.',
+        'Mark this moment of the running recording with a short label ("signed in", "error shown"). It is timed on the video clock, pauses left out, and stop_recording returns every marker as { atMs, label }. Markers stay on their moment through cuts, so edits can name them instead of seconds: two markers around a stretch ("cut: waiting" … "cut: end") make cut_range({fromMarker, toMarker}); add_zoom takes atMarker.',
       inputSchema: { label: z.string().trim().min(1).max(200).describe("What happens at this moment, in a few words.") },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
@@ -317,7 +393,7 @@ export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
     "snapshot",
     Method.PageSnapshot,
     "List page elements",
-    "List the interactive elements (links, buttons, fields, checkboxes, tabs, menu items) and headings in the recorded tab, each with a ref to pass to click/type/scroll/wait_for, its role, accessible name, current value or state, and bounding box in CSS pixels. Refs stay the same for an element while it stays on the page.",
+    "List the interactive elements (links, buttons, fields, checkboxes, tabs, menu items) and headings in the recorded tab, each with a ref to pass to click/type/hover/scroll/wait_for, its role, accessible name, current value or state, and bounding box in CSS pixels. Refs stay the same for an element while it stays on the page. Controls a page shows only on hover are left out unless includeHidden is set (hiddenElements says how many); query, role and within narrow the list, changed lists only what changed since the last snapshot. window gives the browser's size and toolbarHeight, for cropping the toolbar out of a screen or window recording.",
     { readOnlyHint: true },
   );
 
@@ -325,7 +401,7 @@ export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
     "click",
     Method.PageClick,
     "Click an element",
-    "Move Recordful's visible cursor to the element, scrolling it into view if needed, and click it, with a click highlight in the video. Reports a navigation the click started. Fails with ELEMENT_OBSCURED (naming what is on top, with its ref) if something covers it.",
+    "Move Recordful's visible cursor to the element, scrolling it into view if needed, and click it, with a click highlight in the video. A control shown only on hover is hovered first, so it appears in the video. Reports the element as it was before the click (nowReads if its text changed) and a navigation the click started. Fails with ELEMENT_OBSCURED (naming what is on top, with its ref) if something covers it; force clicks anyway, and x, y clicks a point of the viewport instead of an element.",
     { readOnlyHint: false },
   );
 
@@ -349,7 +425,7 @@ export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
     "scroll",
     Method.PageScroll,
     "Scroll",
-    "Scroll smoothly: either bring an element (ref) into view, or scroll the page in a direction, by amount pixels or most of a screen.",
+    "Scroll smoothly: either bring an element (ref) to the middle of the view, or scroll the page (or the panel under the cursor) in a direction, by amount pixels or most of a screen.",
     { readOnlyHint: false },
   );
 
@@ -361,12 +437,108 @@ export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
     { readOnlyHint: true },
   );
 
+  pageTool(
+    "hover",
+    Method.PageHover,
+    "Hover an element",
+    "Move Recordful's cursor over an element and hold it there, as a person resting the mouse on it: the page's hover styles and handlers apply, so controls it shows on hover appear (in the video too) and are listed in revealed. The hover lasts until the cursor acts on something outside the element.",
+    { readOnlyHint: false },
+  );
+
+  server.registerTool(
+    "find",
+    {
+      title: "Find page elements",
+      description:
+        "Search the recorded tab for elements whose name, role or value contains query (case-insensitive), hidden ones included (marked hidden, with why), and say what covers any that are covered. A snapshot narrowed to what you are looking for.",
+      inputSchema: {
+        query: z.string().trim().min(1).max(200).describe('What to look for, e.g. "favourite" or "add photos".'),
+        role: pageParams[Method.PageSnapshot].role,
+        within: pageParams[Method.PageSnapshot].within,
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    handle(async (args: { query: string; role?: string; within?: string }) =>
+      pageCall(Method.PageSnapshot, { ...args, includeHidden: true }),
+    ),
+  );
+
+  pageTool(
+    "await_user",
+    Method.PageAwaitUser,
+    "Hand a step to the user",
+    "Show a note in the recorded tab asking the user to do a step you can't (pick files in the system's file picker, sign in, tap something only they can), with a Done button, and wait until they press it. The recording keeps running so their step is in the video; while recording, markers are placed when the wait starts and when Done is pressed, so cut_range({fromMarker, toMarker}) can trim the wait later. Tell the user in the chat too.",
+    { readOnlyHint: false },
+  );
+
+  server.registerTool(
+    "hold",
+    {
+      title: "Hold on the screen",
+      description:
+        'Wait, keeping the recording running, so the viewer has time to take in what is on screen (a result, a dashboard). While recording it places a "hold Ns" marker that remove_idle never cuts. Use pause_recording instead to think.',
+      inputSchema: {
+        ms: z.number().int().min(250).max(60_000).describe("How long to hold, in milliseconds."),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    handle(async ({ ms }: { ms: number }) => {
+      let marked = false;
+      if (!desktopTake) {
+        const label = `hold ${(ms / 1000).toFixed(1)}s`;
+        marked = await call(Method.RecordingMarker, { label }, 10_000).then(
+          () => true,
+          () => false,
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      return { held: ms, marked };
+    }),
+  );
+
+  server.registerTool(
+    "set_files",
+    {
+      title: "Attach files",
+      description:
+        "Attach files from this computer to a file field (an \"Add photos\" button, an upload area) without the system's file picker, which nothing can operate. The cursor moves to it and clicks first (show: false skips that), then the files are attached as if chosen; an area with no file field gets them as a drop. Up to 20 files, 50 MB in all.",
+      inputSchema: {
+        ref: ElementRef.describe("The file field, the button or label that opens it, or the drop area, from the latest snapshot (find it with includeHidden: file fields are often hidden)."),
+        paths: z.array(z.string().min(1).max(1024)).min(1).max(20).describe("Absolute paths of the files on this computer."),
+        show: z.boolean().optional().describe("Move the cursor to it and click first, so the video shows a choice made (default true)."),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    handle(async ({ ref, paths, show }: { ref: string; paths: string[]; show?: boolean }) => {
+      const read = deps.readLocalFile;
+      if (!read) throw new BridgeError(ErrorCode.NotConnected, "set_files needs recordful-mcp running on the user's computer.");
+      const bytes = await Promise.all(paths.map((path) => read(path)));
+      if (bytes.reduce((sum, each) => sum + each.byteLength, 0) > MAX_FILES_BYTES) {
+        throw new BridgeError(ErrorCode.InvalidParams, "Those files are over 50 MB together.");
+      }
+      const files = [];
+      for (const [i, path] of paths.entries()) {
+        const id = `f${Date.now().toString(36)}${i}`;
+        const data = toBase64(bytes[i]!);
+        for (let at = 0; at < data.length || at === 0; at += FILE_PART) {
+          await call(Method.PageFilePart, { id, data: data.slice(at, at + FILE_PART), last: at + FILE_PART >= data.length }, 20_000);
+          if (!data.length) break;
+        }
+        // Windows paths split at backslashes, others at slashes.
+        const name = path.split(/[\\/]/).pop() ?? "file";
+        const extension = /\.[^.]+$/.exec(name)?.[0].toLowerCase() ?? "";
+        files.push({ id, name, type: MIME[extension] ?? "" });
+      }
+      return call(Method.PageSetFiles, { ref, files, show }, 20_000);
+    }),
+  );
+
   server.registerTool(
     "screenshot",
     {
       title: "Screenshot the page",
       description:
-        "Capture what the recorded tab shows right now, as an image, to check the page looks right. The tab must be the active tab of its window.",
+        "Capture what the recorded tab shows right now, as an image, to check the page looks right. A tab behind another is brought to the front for a moment (not while recording). To see a video as edited, use see_edit.",
       inputSchema: pageParams[Method.PageScreenshot],
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
@@ -411,6 +583,86 @@ export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
         source === "area" ? 180_000 : 30_000,
       );
     }),
+  );
+
+  server.registerTool(
+    "see_edit",
+    {
+      title: "See a video as edited",
+      description:
+        "Pictures of a Recordful video as it plays edited, with its zooms, crop, frame and background, shapes, captions and graphics drawn (the camera left out): times (up to 4 moments, in seconds as played) as separate pictures, or a 4 by 4 sheet of 16 moments from from to to (default the whole video). Use it after editing to check zooms frame what they should, shapes sit on their target and graphics look right; a sheet over a few seconds shows a zoom's timing. Drawn by recordful.app in a background Chrome tab with the user's sign-in (Recordful Pro), in about 5 to 30 seconds. get_video_frame shows the raw recording instead.",
+      inputSchema: {
+        videoId: z.string().min(6).max(64).describe("The video's id."),
+        times: z.array(z.number().min(0)).min(1).max(4).optional().describe("Moments to see, in seconds of the video as it plays now. Leave out for a sheet."),
+        from: z.number().min(0).optional().describe("For a sheet: where it starts (default 0)."),
+        to: z.number().min(0).optional().describe("For a sheet: where it ends (default the end)."),
+        width: z.number().int().min(320).max(1600).optional().describe("Width of each picture with times (default 1280 for one, 960 for several)."),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async (args: { videoId: string; times?: number[]; from?: number; to?: number; width?: number }): Promise<CallToolResult> => {
+      try {
+        const seen = (await call(Method.AppStills, args, 130_000)) as {
+          pictures: string[];
+          mimeType: string;
+          [key: string]: unknown;
+        };
+        const { pictures, mimeType, ...meta } = seen;
+        return {
+          content: [
+            ...pictures.map((data) => ({ type: "image" as const, data, mimeType })),
+            { type: "text" as const, text: JSON.stringify(meta, null, 2) },
+          ],
+        };
+      } catch (err) {
+        return failure(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    "open_editor",
+    {
+      title: "Open the editor",
+      description:
+        'Open a Recordful video in the web editor in the user\'s Chrome, in front, at a moment (t, seconds as played) and a panel ("voice", "captions", "zoom", "crop", "motion", "overlays", "audio", "video", "camera", "cursor", "effects"), for a step the user does themselves. Ask them to close it before you edit again: an open editor refuses to save over newer edits, and their unsaved changes there would be lost.',
+      inputSchema: {
+        videoId: z.string().min(6).max(64).describe("The video's id."),
+        t: z.number().min(0).optional().describe("Where the playhead goes, in seconds as played."),
+        panel: z
+          .enum(["video", "camera", "audio", "crop", "zoom", "cursor", "captions", "motion", "overlays", "effects", "voice"])
+          .optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    handle(async (args: { videoId: string; t?: number; panel?: string }) => call(Method.AppOpenEditor, args, 10_000)),
+  );
+
+  server.registerTool(
+    "make_voice_lines",
+    {
+      title: "Make a video's voice lines",
+      description:
+        "Make the voice lines waiting on a Recordful video (add_voice_line, update_voice_line) without the user pressing Make now: the web editor opens in a background Chrome tab, fetches the voices if needed (a one-time 120 MB download), speaks the lines in the browser, places and saves them, and closes. Spends the user's AI credits (one per started minute of each line), so agree the script with them first. Returns get_audio's lines with their real lengths and any overlaps. Takes about 30 seconds plus a few seconds a line; longer the first time.",
+      inputSchema: {
+        videoId: z.string().min(6).max(64).describe("The video's id."),
+        timeoutMs: z.number().int().min(30_000).max(600_000).optional().describe("How long to wait, in milliseconds (default 240000)."),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    async (args: { videoId: string; timeoutMs?: number }, extra: Extra) => {
+      const tell = progressFor(extra);
+      const beat = setInterval(() => void tell("Making the voice lines"), 10_000);
+      try {
+        const made = await call(Method.AppMakeVoiceLines, args, (args.timeoutMs ?? 240_000) + 15_000);
+        const audio = await hostedTool("get_audio", { videoId: args.videoId }).catch(() => null);
+        return text({ ...(made as object), ...(audio ? { voiceLines: audio.voiceLines, overlaps: audio.overlaps } : {}) });
+      } catch (err) {
+        return failure(err);
+      } finally {
+        clearInterval(beat);
+      }
+    },
   );
 
   server.registerTool(
@@ -479,6 +731,18 @@ export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
       }
     },
   );
+
+  // One hosted tool's structured answer, through the extension's sign-in.
+  let rpc = 0;
+  const hostedTool = async (name: string, args: Record<string, unknown>) => {
+    const reply = (await call(
+      Method.CloudMcp,
+      { message: { jsonrpc: "2.0", id: `local-${++rpc}`, method: "tools/call", params: { name, arguments: args } } },
+      100_000,
+    )) as { result?: { structuredContent?: Record<string, unknown>; isError?: boolean } } | null;
+    if (!reply?.result || reply.result.isError) throw new BridgeError(ErrorCode.Internal, `${name} failed.`);
+    return (reply.result.structuredContent ?? {}) as Record<string, unknown>;
+  };
 
   // ---- recordings: upload, videos, transcripts ------------------------------
 

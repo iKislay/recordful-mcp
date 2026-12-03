@@ -5,7 +5,7 @@ description: Record a product demo video of a feature with Recordful (Chrome, or
 
 # Record a product demo with Recordful
 
-Recordful is a Chrome extension that records the browser and opens the result in its editor. The `recordful` MCP server lets you control it: recorder tools (`get_status`, `start_recording`, `pause_recording`, `resume_recording`, `add_marker`, `stop_recording`) and page tools that act on the tab being recorded (`navigate`, `snapshot`, `click`, `type`, `press`, `scroll`, `wait_for`, `screenshot`). You don't need a browser tool of your own.
+Recordful is a Chrome extension that records the browser and opens the result in its editor. The `recordful` MCP server lets you control it: recorder tools (`get_status`, `start_recording`, `pause_recording`, `resume_recording`, `add_marker`, `hold`, `await_user`, `stop_recording`) and page tools that act on the tab being recorded (`navigate`, `snapshot`, `find`, `click`, `hover`, `type`, `press`, `scroll`, `set_files`, `wait_for`, `screenshot`). You don't need a browser tool of your own.
 
 If the Recordful tools aren't loaded in this session (the app needs a restart to pick up a new MCP server), use the same steps through the shell: `npx -y recordful-mcp start | pause | resume | stop`, `recordful-mcp upload`, `recordful-mcp transcript` (add `--json` for machine-readable output; `recordful-mcp guide --json` lists everything). Page actions (navigate, click, type) are MCP tools, or `recordful-mcp call page.click '{"ref":"e3"}'`. Never fall back to your own browser tool to start or stop recording.
 
@@ -29,6 +29,12 @@ Use test accounts and data only: from seed, fixture or example-config files, or 
 
 Plan 5 to 10 steps for a 30 to 90 second video: the starting screen, the main action, the result, an optional second state, and a clear final screen. Share it with the user in a line or two, then go ahead unless something is unclear.
 
+Plan the hard steps now, not mid-take:
+- A control that only shows on hover (a heart on a photo, a row's actions): `click` hovers it first, or `hover` its card; `find` (or `snapshot` with `includeHidden: true`) lists it.
+- A file picker ("Add photos", "Upload"): `set_files` with the files' paths attaches them with no picker. Use test files you made or the user gave you.
+- A step only the user can do (sign in, a captcha, a device): `await_user` with what to do; it waits for their Done and marks the wait so it can be cut later.
+- A moment to dwell on (a result, a dashboard): `hold` for a second or two, which cleanup keeps.
+
 ## 5. Connect
 
 Call `get_status`. Recordful connects to you by itself once AI agents is on and it has paired with you.
@@ -43,13 +49,23 @@ If the Chrome extension isn't installed, give the user https://chromewebstore.go
 ## 6. Record
 
 1. `navigate` to the starting page and `snapshot` it. If no tab was handed to you, `navigate` opens a tab of your own; page tools never touch the user's other tabs. Make the starting state clean (signed out for a sign-in demo, no leftover data or open dialogs).
-2. If the recording mode (`get_status`) is tab or tab area, ask the user to click the Recordful icon on that tab once: Chrome requires it before an extension can record a tab. Then `start_recording`. It uses the user's Recordful settings (mode, microphone, camera, countdown) and returns once capture is live. `NOT_ARMED` means that click hasn't happened yet.
+2. Check `get_status`: `recorder.willCapture` says what the user's mode puts in the video. Screen and window modes include Chrome's tabs, address bar and bookmarks; if that would show private links, ask the user to pick Tab in Recordful's popup, or crop it off afterwards (`set_crop`; `snapshot` gives `window.toolbarHeight`). If the mode is tab or tab area, ask the user to click the Recordful icon on that tab once: Chrome requires it before an extension can record a tab. Then `start_recording`. It uses the user's Recordful settings (mode, microphone, camera, countdown) and returns once capture is live. `NOT_ARMED` means that click hasn't happened yet.
 3. Follow the shot list with the page tools. Take a fresh `snapshot` after anything that changes the page; refs from before a navigation stop working. Use `wait_for` so each result is on screen before you move on.
 4. Call `pause_recording` whenever you need to think or plan, and `resume_recording` right before the next action, so the video has no dead air. Call `add_marker` with a few words at each moment worth finding again (a result appearing, an error shown); `stop_recording` returns them with their times.
 5. If something goes wrong (an error, the wrong page), pause, fix it, and resume. Start over only if the mistake would confuse viewers.
-6. `stop_recording`. Recordful opens its editor with the video.
+6. `stop_recording`, with a `title` and the `visibility` the user wants (`private` while you edit is safest). It names an untitled video after the page and warns when a video is public. Recordful opens its editor with the video.
 
-## 7. Share it or read it back (Recordful Pro)
+## 7. Clean it up (Recordful Pro)
+
+If the user wants it edited, in this order (the edit-video skill has the details):
+1. Ask the user to close the editor tab Recordful opened: an open editor refuses to save over your edits, and the user loses what they changed there.
+2. `remove_idle` cuts the dead air (no transcript needed); it keeps clicks and `hold` moments. `cut_range` with `fromMarker` and `toMarker` removes a marked wait.
+3. Zooms on the clicks: `generate_auto_zooms`, or `add_zoom` with `onClick` (indexes from `get_mouse_events`' `clicks`).
+4. Voice, if wanted: `add_voice_line` with `fitEnd` so each line fits its gap, then `make_voice_lines` (agree the words first: it spends credits).
+5. `see_edit` on the zoomed moments and a sheet of the whole video, and fix what looks wrong.
+6. Tag and file it: `add_video_tag`, `move_videos`.
+
+## 8. Share it or read it back (Recordful Pro)
 
 `get_status` shows `recorder.account.plan`. Only on `"pro"`:
 - `upload_recording` puts a local recording on recordful.app and returns its link (a cloud recording is already uploading; `stop_recording` says which).
@@ -64,7 +80,7 @@ On `"free"` or `"signed-out"`, don't call these. Recording and the editor work o
 - Never ask the user to paste a token, password or key into the chat; Recordful holds its own sign-in and you never see it.
 - Don't retry after `PRO_REQUIRED`, `NOT_SIGNED_IN` or `PAIRING_DENIED`.
 
-## 8. Wrap up
+## 9. Wrap up
 
 Tell the user the video is open in Recordful's editor (and its link, on Pro), and summarise what it shows in one or two sentences.
 
