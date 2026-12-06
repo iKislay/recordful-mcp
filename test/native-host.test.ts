@@ -62,6 +62,15 @@ describe("framing", () => {
     read(both.subarray(12));
     expect(got).toEqual([{ a: 1 }, { b: "é" }]);
   });
+
+  it("gives up on a frame longer than Chrome can send (64 MiB) instead of buffering it", () => {
+    let broken = false;
+    const read = createFrameReader(() => {}, () => (broken = true));
+    const head = Buffer.alloc(4);
+    head.writeUInt32LE(0xffffffff, 0);
+    read(head);
+    expect(broken).toBe(true);
+  });
 });
 
 describe("relay", () => {

@@ -116,12 +116,17 @@ export const encodeFrame = (msg: unknown): Buffer => {
   return Buffer.concat([head, body]);
 };
 
-export const createFrameReader = (onMessage: (msg: unknown) => void) => {
+// Chrome sends a host at most 64 MiB per message, so a bigger length is a
+// broken stream: stop rather than buffer up to 4 GiB.
+const MAX_FRAME_BYTES = 64 * 1024 * 1024;
+
+export const createFrameReader = (onMessage: (msg: unknown) => void, onBroken: () => void = () => process.exit(1)) => {
   let buf = Buffer.alloc(0);
   return (chunk: Buffer) => {
     buf = Buffer.concat([buf, chunk]);
     while (buf.length >= 4) {
       const len = buf.readUInt32LE(0);
+      if (len > MAX_FRAME_BYTES) return onBroken();
       if (buf.length < 4 + len) return;
       const body = buf.subarray(4, 4 + len).toString("utf8");
       buf = buf.subarray(4 + len);
