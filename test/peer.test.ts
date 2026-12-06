@@ -125,6 +125,21 @@ describe("peers: a second recordful-mcp shares the first one's connection", () =
     expect(await rawUpgrade(port, BRIDGE_PATH, "https://evil.example")).toBe(403);
   });
 
+  it("lets a real peer in while unproven sockets fill the queue", async () => {
+    const { port } = await startOwner();
+    const squatters = await Promise.all(
+      Array.from({ length: 16 }, () => new Promise<WebSocket>((resolve) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}${PEER_PATH}`);
+        ws.once("message", () => resolve(ws));
+      })),
+    );
+    cleanups.push(() => squatters.forEach((ws) => ws.terminate()));
+    // A real peer still gets in: the oldest unproven socket makes way for it.
+    const peer = await PeerClient.connect({ port, peerSecret: () => store.peerSecret(), logger: silentLogger });
+    cleanups.push(() => peer.close());
+    expect(peer.open).toBe(true);
+  });
+
   it("has no peer endpoint without a peer secret", async () => {
     const { port } = await startOwner(false);
     expect(await rawUpgrade(port, PEER_PATH)).toBe(404);
