@@ -260,6 +260,35 @@ describe("MCP page tools", () => {
     });
   });
 
+  it("set_files refuses secrets, other types, folders and oversize files before sending anything", async () => {
+    const { mkdtempSync, writeFileSync, mkdirSync, openSync, ftruncateSync, closeSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync(join(tmpdir(), "set-files-"));
+    mkdirSync(join(dir, "folder.png"));
+    const huge = join(dir, "huge.mp4");
+    const fd = openSync(huge, "w");
+    ftruncateSync(fd, 51 * 1024 * 1024); // sparse: no real disk use
+    closeSync(fd);
+    writeFileSync(join(dir, "id_rsa"), "key");
+    let sent = 0;
+    const { client } = await setup({ "page.filePart": () => ({ received: ++sent }), "page.setFiles": () => ({}) });
+    for (const path of [
+      "photo.png",
+      join(dir, ".ssh", "photo.png"),
+      join(dir, ".env"),
+      join(dir, "id_rsa"),
+      join(dir, "agent-bridge.sh"),
+      join(dir, "folder.png"),
+      huge,
+    ]) {
+      const result = await client.callTool({ name: "set_files", arguments: { ref: "e9", paths: [path] } });
+      expect(result.isError, path).toBe(true);
+      expect(textOf(result).error.code, path).toBe("INVALID_PARAMS");
+    }
+    expect(sent).toBe(0);
+  });
+
   it("hold waits and marks the hold while recording", async () => {
     const { seen, record } = recording();
     const { client } = await setup({ "recording.marker": record("recording.marker", { count: 1 }) });

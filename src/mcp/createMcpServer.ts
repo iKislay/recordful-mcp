@@ -2,7 +2,8 @@
 // loopback bridge, with the text that fits an AI app on this computer
 // (pairing codes, AI agents switch, localhost apps). cli.ts and the tests use
 // this; the hosted server builds the same core with its own transport and copy.
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
+import { BridgeError, ErrorCode } from "../protocol/errors.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Bridge } from "../bridge/BridgeServer.js";
 import type { BridgeConfig } from "../config.js";
@@ -97,6 +98,16 @@ export const recordFeaturePrompt = (feature: string, url?: string): string => `R
 9. stop_recording. Recordful opens its editor with the video. Tell the user it's ready and summarise what the video shows in one or two sentences.
 10. If the plan is "pro" and the user wants to share it or check what was said: upload_recording (a cloud recording is already uploading), then get_transcript. On any other plan, don't attempt these; say once that shareable links and transcripts come with Recordful Pro.`;
 
+/** Sizes first, so a huge file or a device (/dev/zero) is refused before anything is read. */
+const readLocalFiles = async (paths: string[], maxBytes: number): Promise<Uint8Array[]> => {
+  const stats = await Promise.all(paths.map((path) => stat(path)));
+  if (stats.some((each) => !each.isFile())) throw new BridgeError(ErrorCode.InvalidParams, "Only files can be attached, not folders or devices.");
+  if (stats.reduce((sum, each) => sum + each.size, 0) > maxBytes) {
+    throw new BridgeError(ErrorCode.InvalidParams, `Those files are over ${maxBytes / 1024 / 1024} MB together.`);
+  }
+  return Promise.all(paths.map((path) => readFile(path)));
+};
+
 export const createMcpServer = (deps: McpServerDeps): McpServer => {
   const server = createRecordfulServer({
     transport: localTransport(deps.bridge),
@@ -105,7 +116,7 @@ export const createMcpServer = (deps: McpServerDeps): McpServer => {
     logger: deps.logger,
     version: deps.version,
     desktop: desktopCall,
-    readLocalFile: (path) => readFile(path),
+    readLocalFiles,
   });
   registerSkills(server);
   return server;
