@@ -95,7 +95,7 @@ args = ["-y", "recordful-mcp"]
 
 1. In Recordful's popup, click **More → AI agents** and turn it on. Chrome asks to allow screen recording once; click **Allow**.
 2. Ask your AI to record something. When it asks, click the **Recordful icon** once to connect it.
-3. Recordful asks you to approve the app. If the 4-digit code matches the one your AI shows, click **Allow**.
+3. Recordful asks you to approve the app. Type the 4-digit code your AI shows, then click **Allow**.
 
 After that, Recordful connects to your AI app by itself whenever it starts. The agent opens its own tab for page tools and screenshots; the only click left is the Recordful icon on a tab you want recorded (Chrome requires it before an extension can capture a tab). If you turned AI agents on before Recordful 4.7.0, turn it off and on once to allow connecting by itself.
 

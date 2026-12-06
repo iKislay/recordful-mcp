@@ -105,7 +105,7 @@ const pairingPendingError = (pairing: PairingInfo) =>
     `Recordful is asking the user to approve ${pairing.app}. The code is ${pairing.code}.`,
     {
       code: pairing.code,
-      hint: `Tell the user: "Recordful opened a window asking to connect ${pairing.app}. Check that it shows the code ${pairing.code}, then click Allow." Then retry. This is needed only once per computer.`,
+      hint: `Tell the user: "Recordful opened a window asking to connect ${pairing.app}. Type the code ${pairing.code} into it, then click Allow. (An older Recordful shows the code instead: check it is ${pairing.code}.)" Then retry. This is needed only once per computer.`,
     },
   );
 
