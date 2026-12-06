@@ -116,7 +116,7 @@ const tabId = z
   .int()
   .nonnegative()
   .optional()
-  .describe("Chrome tab ID to target. Defaults to the active tab of the last focused window.");
+  .describe("Chrome tab ID to target. Defaults to the tab handed to Recordful.");
 
 export const createRecordfulServer = (deps: RecordfulServerDeps): McpServer => {
   const { transport, copy, timeouts, logger } = deps;

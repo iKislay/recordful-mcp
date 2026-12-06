@@ -32,7 +32,6 @@ import {
   type PeerCallMessage,
   PROTOCOL_VERSION,
   type ClientInfo,
-  type EventMessage,
 } from "../protocol/messages.js";
 
 export type PairingStoreLike = Pick<PairingStore, "serverId" | "secretsFor" | "save">;
@@ -90,7 +89,6 @@ interface PendingRequest {
 type Events = {
   connected: [SessionInfo];
   disconnected: [{ sessionId: string; reason: string }];
-  event: [EventMessage];
   pairing: [PairingInfo];
   "pairing-ended": [{ outcome: "accepted" | "denied" | "abandoned" }];
 };
@@ -677,7 +675,7 @@ export class BridgeServer extends EventEmitter<Events> implements Bridge {
         session.ws.send(JSON.stringify({ type: "pong", ts: msg.ts }));
         return;
       case "event":
-        this.emit("event", msg);
+        // Reserved for state push; nothing uses it yet.
         return;
       case "response": {
         const pending = this.pending.get(msg.id);
