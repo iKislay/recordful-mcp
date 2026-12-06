@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.3.1 (2026-12-06)
+
+Security fixes from an audit of the bridge. Works with every Recordful version; the next Recordful asks the user to type the pairing code.
+
+- **`set_files`** attaches only absolute paths to picture, video, audio, PDF and document files, never hidden files or files in hidden folders (`.ssh`, `.env`, `~/.recordful`), so a page can't talk an agent into uploading secrets. Sizes are checked on disk before anything is read.
+- **Pairing:** the agent tells the user to type the code into Recordful's window instead of comparing it.
+- **Peers:** a program holding open sockets on the peer endpoint can no longer lock other AI apps out.
+- **Native relay:** stops on a frame longer than Chrome can send instead of buffering it.
+- **SECURITY.md** describes agent-opened tabs, the `set_files` limits and shared computers.
+
 ## 2.3.0 (2026-12-03)
 
 Fixes for what an AI agent ran into while recording and editing a real demo. Needs Recordful extension 4.15.0; the hosted tools below are live on recordful.app for every version.
