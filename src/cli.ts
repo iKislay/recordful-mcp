@@ -255,7 +255,7 @@ const connect = async (bridge: BridgeAgent, quiet: boolean): Promise<void> => {
       if (!(err instanceof BridgeError) || Date.now() >= deadline) throw err;
       const tell =
         err.code === ErrorCode.PairingPending
-          ? `Recordful asks you to approve this computer: check that it shows ${(err.data as { code?: string })?.code ?? "the same code"}, then click Allow.`
+          ? `Recordful asks you to approve this computer: type the code ${(err.data as { code?: string })?.code ?? "shown here"} into its window, then click Allow.`
           : err.code === ErrorCode.NotConnected
             ? "Click the Recordful icon in Chrome to connect (first time: Recordful popup → More → AI agents → on)…"
             : "";

@@ -6,3 +6,8 @@ coverage/
 .env.*
 spike-out/
 recordful.mcpb
+
+# Research and spikes stay out of git
+hosted/
+docs/hosted-phase-0-findings.md
+docs/hosted-connector.md

@@ -41,7 +41,7 @@ Call `get_status`. Recordful connects to you by itself once AI agents is on and 
 
 The first time on a computer:
 - `NOT_CONNECTED`: ask the user to click the Recordful icon in Chrome. If that doesn't connect, they turn on AI agents in Recordful (popup → More → AI agents, or paste `chrome-extension://hkcgjbkibidgbefehehenlmhjanjaopc/agents.html` into Chrome's address bar), then clicks the icon again.
-- `PAIRING_PENDING`: Recordful opened a window asking to approve you. Tell the user the 4-digit code from the error so they can check it matches, and ask them to click Allow. Then retry.
+- `PAIRING_PENDING`: Recordful opened a window asking to approve you. Tell the user the 4-digit code from the error and ask them to type it into that window and click Allow (an older Recordful shows the code instead: they check it matches). Then retry.
 - `PAIRING_DENIED`: stop and ask the user what they'd like to do.
 
 If the Chrome extension isn't installed, give the user https://chromewebstore.google.com/detail/hkcgjbkibidgbefehehenlmhjanjaopc. For the MCP server, point them to https://github.com/iKislay/recordful-mcp#install.

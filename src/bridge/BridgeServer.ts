@@ -32,7 +32,6 @@ import {
   type PeerCallMessage,
   PROTOCOL_VERSION,
   type ClientInfo,
-  type EventMessage,
 } from "../protocol/messages.js";
 
 export type PairingStoreLike = Pick<PairingStore, "serverId" | "secretsFor" | "save">;
@@ -90,7 +89,6 @@ interface PendingRequest {
 type Events = {
   connected: [SessionInfo];
   disconnected: [{ sessionId: string; reason: string }];
-  event: [EventMessage];
   pairing: [PairingInfo];
   "pairing-ended": [{ outcome: "accepted" | "denied" | "abandoned" }];
 };
@@ -105,7 +103,7 @@ const pairingPendingError = (pairing: PairingInfo) =>
     `Recordful is asking the user to approve ${pairing.app}. The code is ${pairing.code}.`,
     {
       code: pairing.code,
-      hint: `Tell the user: "Recordful opened a window asking to connect ${pairing.app}. Check that it shows the code ${pairing.code}, then click Allow." Then retry. This is needed only once per computer.`,
+      hint: `Tell the user: "Recordful opened a window asking to connect ${pairing.app}. Type the code ${pairing.code} into it, then click Allow. (An older Recordful shows the code instead: check it is ${pairing.code}.)" Then retry. This is needed only once per computer.`,
     },
   );
 
@@ -133,6 +131,9 @@ export class BridgeServer extends EventEmitter<Events> implements Bridge {
   private lastDeniedAt = 0;
   private app = "an AI app";
   private readonly peers = new Set<WebSocket>();
+  // Still proving themselves, oldest first: when full, the oldest is dropped
+  // for the newcomer, so a program holding open sockets can't lock peers out.
+  private readonly unprovenPeers = new Set<WebSocket>();
   // The last time a peer asked for anything, so an idle helper can exit.
   lastPeerActivityAt = Date.now();
 
@@ -212,6 +213,11 @@ export class BridgeServer extends EventEmitter<Events> implements Bridge {
         // Browsers always send Origin; a peer is a local process, never a page.
         if (req.headers.origin !== undefined) return refuse(403, "Forbidden");
         if (this.peers.size >= MAX_PEERS) return refuse(503, "Service Unavailable");
+        if (this.unprovenPeers.size >= MAX_PEERS) {
+          const oldest = this.unprovenPeers.values().next().value as WebSocket;
+          this.unprovenPeers.delete(oldest);
+          oldest.terminate();
+        }
         peerWss.handleUpgrade(req, socket, head, (ws) => this.onPeer(ws));
         return;
       }
@@ -252,8 +258,9 @@ export class BridgeServer extends EventEmitter<Events> implements Bridge {
     this.heartbeatTimer = null;
     this.dropSession(CloseCode.GoingAway, "bridge shutting down");
     this.abandonPairing("bridge shutting down");
-    for (const peer of this.peers) peer.close(CloseCode.GoingAway, "bridge shutting down");
+    for (const peer of [...this.peers, ...this.unprovenPeers]) peer.close(CloseCode.GoingAway, "bridge shutting down");
     this.peers.clear();
+    this.unprovenPeers.clear();
     const wss = this.wss;
     const http = this.http;
     this.wss = null;
@@ -541,7 +548,7 @@ export class BridgeServer extends EventEmitter<Events> implements Bridge {
       if (Date.now() - lastSeenAt > this.opts.heartbeatTimeoutMs) fail(CloseCode.HeartbeatTimeout, "heartbeat timeout");
     }, HEARTBEAT_CHECK_MS);
     idleTimer.unref();
-    this.peers.add(ws);
+    this.unprovenPeers.add(ws);
 
     let inbox = Promise.resolve();
     ws.on("message", (raw: RawData, isBinary: boolean) => {
@@ -566,7 +573,10 @@ export class BridgeServer extends EventEmitter<Events> implements Bridge {
               return fail(CloseCode.AuthFailed, "authentication failed");
             }
             clearTimeout(handshakeTimer);
+            if (this.peers.size >= MAX_PEERS) return fail(CloseCode.GoingAway, "too many peers");
             authed = true;
+            this.unprovenPeers.delete(ws);
+            this.peers.add(ws);
             app = data.app;
             ws.send(
               JSON.stringify({
@@ -592,6 +602,7 @@ export class BridgeServer extends EventEmitter<Events> implements Bridge {
       clearTimeout(handshakeTimer);
       clearInterval(idleTimer);
       this.peers.delete(ws);
+      this.unprovenPeers.delete(ws);
     });
     ws.on("error", (err) => log.warn("peer socket error", { err }));
     ws.send(JSON.stringify({ type: "peer_challenge", protocolVersion: PROTOCOL_VERSION, serverNonce }));
@@ -664,7 +675,7 @@ export class BridgeServer extends EventEmitter<Events> implements Bridge {
         session.ws.send(JSON.stringify({ type: "pong", ts: msg.ts }));
         return;
       case "event":
-        this.emit("event", msg);
+        // Reserved for state push; nothing uses it yet.
         return;
       case "response": {
         const pending = this.pending.get(msg.id);

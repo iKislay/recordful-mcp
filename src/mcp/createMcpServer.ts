@@ -2,7 +2,8 @@
 // loopback bridge, with the text that fits an AI app on this computer
 // (pairing codes, AI agents switch, localhost apps). cli.ts and the tests use
 // this; the hosted server builds the same core with its own transport and copy.
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
+import { BridgeError, ErrorCode } from "../protocol/errors.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Bridge } from "../bridge/BridgeServer.js";
 import type { BridgeConfig } from "../config.js";
@@ -56,7 +57,7 @@ Everything else on recordful.app comes from the hosted Recordful server once the
 
 First connection on a computer:
 - NOT_CONNECTED: Recordful connects by itself once AI agents is on and it has paired with you. Otherwise ask the user to click the Recordful icon. Not installed? Give them https://chromewebstore.google.com/detail/hkcgjbkibidgbefehehenlmhjanjaopc. If that doesn't connect, they need to turn on AI agents in Recordful once (Recordful popup → More → AI agents, or paste chrome-extension://hkcgjbkibidgbefehehenlmhjanjaopc/agents.html into Chrome's address bar).
-- PAIRING_PENDING: Recordful opened a window asking the user to approve you. Tell them the 4-digit code from the error so they can check it matches, ask them to click Allow, then retry. This happens once per computer.
+- PAIRING_PENDING: Recordful opened a window asking the user to approve you. Tell them the 4-digit code from the error and ask them to type it into that window and click Allow (an older Recordful shows the code instead: they check it matches), then retry. This happens once per computer.
 - PAIRING_DENIED: the user declined. Don't retry unless they ask.
 - PERMISSIONS_NEEDED: Recordful's one-time browser permission to record hasn't been granted. Tell the user to turn AI agents off and on again in Recordful (popup → More → AI agents) and click Allow, then retry.
 - NOT_ARMED from a page tool: call navigate(url) first. From start_recording, or start_recording returning outcome "pending": the user hasn't clicked the Recordful icon on that tab yet. Ask them to, then retry.
@@ -97,6 +98,16 @@ export const recordFeaturePrompt = (feature: string, url?: string): string => `R
 9. stop_recording. Recordful opens its editor with the video. Tell the user it's ready and summarise what the video shows in one or two sentences.
 10. If the plan is "pro" and the user wants to share it or check what was said: upload_recording (a cloud recording is already uploading), then get_transcript. On any other plan, don't attempt these; say once that shareable links and transcripts come with Recordful Pro.`;
 
+/** Sizes first, so a huge file or a device (/dev/zero) is refused before anything is read. */
+const readLocalFiles = async (paths: string[], maxBytes: number): Promise<Uint8Array[]> => {
+  const stats = await Promise.all(paths.map((path) => stat(path)));
+  if (stats.some((each) => !each.isFile())) throw new BridgeError(ErrorCode.InvalidParams, "Only files can be attached, not folders or devices.");
+  if (stats.reduce((sum, each) => sum + each.size, 0) > maxBytes) {
+    throw new BridgeError(ErrorCode.InvalidParams, `Those files are over ${maxBytes / 1024 / 1024} MB together.`);
+  }
+  return Promise.all(paths.map((path) => readFile(path)));
+};
+
 export const createMcpServer = (deps: McpServerDeps): McpServer => {
   const server = createRecordfulServer({
     transport: localTransport(deps.bridge),
@@ -105,7 +116,7 @@ export const createMcpServer = (deps: McpServerDeps): McpServer => {
     logger: deps.logger,
     version: deps.version,
     desktop: desktopCall,
-    readLocalFile: (path) => readFile(path),
+    readLocalFiles,
   });
   registerSkills(server);
   return server;

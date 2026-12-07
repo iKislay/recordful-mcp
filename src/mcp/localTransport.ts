@@ -24,7 +24,7 @@ export const localTransport = (bridge: Bridge): RecorderTransport => ({
         pairing: pairing ? { code: pairing.code, app: pairing.app, startedAt: pairing.startedAt } : null,
       },
       hint: pairing
-        ? `Recordful is waiting for the user to approve this app. Ask them to check the code ${pairing.code} and click Allow.`
+        ? `Recordful is waiting for the user to approve this app. Ask them to type the code ${pairing.code} into Recordful's window and click Allow.`
         : "Ask the user to click the Recordful toolbar icon in Chrome (after that Recordful reconnects by itself). The first time only, they also turn on AI agents (Recordful popup → More → AI agents). Not installed? https://chromewebstore.google.com/detail/hkcgjbkibidgbefehehenlmhjanjaopc",
     };
   },
