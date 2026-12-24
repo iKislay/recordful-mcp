@@ -47,4 +47,4 @@ The detailed design and phased plan are in [hosted-connector.md](hosted-connecto
 
 ## Before building it
 
-Ship Phase 1 page tools first (see [roadmap.md](roadmap.md)). They're what let a cloud chat app with no browser of its own record a walkthrough at all, and the hosted server mainly multiplies their reach.
+Ship Phase 1 page tools first. They're what let a cloud chat app with no browser of its own record a walkthrough at all, and the hosted server mainly multiplies their reach.
